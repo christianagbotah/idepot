@@ -1,0 +1,671 @@
+{
+ "only_in_old": [],
+ "only_in_new": [],
+ "table_count": {
+  "old": 66,
+  "new": 66,
+  "common": 66
+ },
+ "tables": {
+  "account_type": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "accounts": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "accounts_payable": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "accounts_used": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "admin": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "attendance": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "audit_log": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "balance_sheet": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "cash_deposit_disbursement": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "ci_sessions": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "creditors": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "customer_loyalty": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "customer_rewards": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "customer_segments": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "customer_tiers": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "customers": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "debtors": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "general_journal": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "invoice": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "invoice_code": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "item_category": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "item_locations": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "item_main_category": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "items": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "items_in_units_order": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "items_prices": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "items_transfers": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "items_units_prices": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "kpi_snapshots": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "language": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "loyalty_points": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "loyalty_settings": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "loyalty_transactions": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "message": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "noticeboard": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "outstanding_debts": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "packages": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "payment": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "payment_with_goods": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "permissions": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "prices": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "proforma_invoice": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "proforma_invoice_order": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "purchase_order": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "refund_transactions": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "return_reasons": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "returns_audit_trail": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "role_permissions": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "roles": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "sales_order": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "sales_return_items": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "sales_returns": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "sales_targets": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "settings": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "shelves": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "shop_attendants": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "shops": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "stock_manager": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "stock_record": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "store_credits": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "suppliers": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "unit_transfer": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "units": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "units_items": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "visitor_tracker": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  },
+  "waybill_code": {
+   "columns_added": [],
+   "columns_removed": [],
+   "columns_changed": {},
+   "indexes_added": [],
+   "indexes_removed": [],
+   "indexes_def_changed": {},
+   "pk_changed": null,
+   "auto_increment_changed": null
+  }
+ }
+}

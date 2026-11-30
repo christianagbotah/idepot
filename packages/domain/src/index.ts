@@ -14,3 +14,8 @@ export * from './canonical.js';
 export * from './purchasing.js';
 export * from './statements.js';
 export * from './returns.js';
+export * from './intelligence.js';
+export * from './forecasting.js';
+export * from './procurement-intelligence.js';
+export * from './financial-intelligence.js';
+export * from './assistant.js';

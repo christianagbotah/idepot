@@ -63,6 +63,11 @@ const NAV: Array<{ group: string; links: NavLink[]; roles?: string[] }> = [
     links: [
       { href: '/reports', label: 'Reports' },
       { href: '/kpi', label: 'KPI Dashboard' },
+      { href: '/intelligence/forecast', label: 'Demand Forecast' },
+      { href: '/intelligence/procurement', label: 'Procurement Intel' },
+      { href: '/intelligence/financial', label: 'Financial Intel' },
+      { href: '/intelligence/assistant', label: 'AI Assistant' },
+      { href: '/intelligence', label: 'Intelligence Alerts' },
     ],
   },
   {
