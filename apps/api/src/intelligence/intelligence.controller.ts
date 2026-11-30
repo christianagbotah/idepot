@@ -245,7 +245,7 @@ export class IntelligenceController {
    * metrics, daily-sales anomalies and customer segmentation. READ-ONLY.
    */
   @Get('financial/overview')
-  @RequirePermissions('intelligence:read')
+  @RequirePermissions('intelligence:read', 'financial-report:read')
   financialOverview(
     @Req() req: Request,
     @Query('windowDays') windowDays?: string,
@@ -262,14 +262,14 @@ export class IntelligenceController {
 
   /** Prioritised collections list (advisory, explainable scoring). */
   @Get('financial/receivables')
-  @RequirePermissions('intelligence:read')
+  @RequirePermissions('intelligence:read', 'financial-report:read')
   financialReceivables(@Req() req: Request) {
     return this.financial.receivables(principalOf(req));
   }
 
   /** Payment-reconciliation suggestions for unapplied payments (advisory). */
   @Get('financial/reconciliation')
-  @RequirePermissions('intelligence:read')
+  @RequirePermissions('intelligence:read', 'financial-report:read')
   financialReconciliation(
     @Req() req: Request,
     @Query('tolerancePct') tolerancePct?: string,
@@ -281,7 +281,7 @@ export class IntelligenceController {
 
   /** Product gross-margin intelligence with recent/prior trend split. */
   @Get('financial/profitability')
-  @RequirePermissions('intelligence:read')
+  @RequirePermissions('intelligence:read', 'financial-report:read')
   financialProfitability(
     @Req() req: Request,
     @Query('windowDays') windowDays?: string,
@@ -293,7 +293,7 @@ export class IntelligenceController {
 
   /** Cycle-count prioritisation (value, movement, staleness, shrinkage). */
   @Get('financial/stock-counts')
-  @RequirePermissions('intelligence:read')
+  @RequirePermissions('intelligence:read', 'financial-report:read')
   financialStockCounts(@Req() req: Request) {
     return this.financial.stockCountPriorities(principalOf(req));
   }
@@ -328,7 +328,7 @@ export class IntelligenceController {
 
   /**
    * OCR-assisted supplier invoice extraction → REVIEW DRAFT ONLY.
-   * Image input requires a configured provider; text parsing always works.
+   * Image input is refused until a verified OCR transport is available.
    * Never posts — extraction feeds manual entry through the purchasing workflow.
    */
   @Post('assistant/extract-invoice')

@@ -138,26 +138,48 @@ const MINUTE_WINDOW_MS = 60_000;
 const MAX_QUERIES_PER_MINUTE = 20;
 const MAX_QUERIES_PER_DAY = 200;
 
+/** Reserve a request durably before invoking any provider or data handler.
+ * All API instances serialize reservations for the same tenant in PostgreSQL.
+ * A failed request still consumes its reservation; a restart cannot refund it.
+ * No advisory lock is held while an external provider is called.
+ */
 export class UsageController {
-  private readonly minute: Map<string, number[]> = new Map();
-  private readonly day = new Map<string, number>();
+  constructor(private readonly uow: UnitOfWork) {}
 
-  check(tenantId: string, userId: string): { allowed: boolean; reason?: string } {
-    const key = `${tenantId}:${userId}`;
-    const now = Date.now();
-    const stamps = (this.minute.get(key) ?? []).filter((t) => now - t < MINUTE_WINDOW_MS);
-    if (stamps.length >= MAX_QUERIES_PER_MINUTE) {
-      return { allowed: false, reason: `rate limit: max ${MAX_QUERIES_PER_MINUTE} questions per minute` };
-    }
-    const dayKey = `${tenantId}:${new Date().toISOString().slice(0, 10)}`;
-    const used = this.day.get(dayKey) ?? 0;
-    if (used >= MAX_QUERIES_PER_DAY) {
-      return { allowed: false, reason: `daily budget: max ${MAX_QUERIES_PER_DAY} assistant questions per tenant per day` };
-    }
-    stamps.push(now);
-    this.minute.set(key, stamps);
-    this.day.set(dayKey, used + 1);
-    return { allowed: true };
+  async check(tenantId: string, userId: string): Promise<{ allowed: boolean; reason?: string }> {
+    return this.uow.run({ tenantId, userId }, async (ctx) => {
+      await ctx.query(
+        "SELECT pg_advisory_xact_lock(hashtextextended('idepot:assistant-quota:' || $1::text, 0))",
+        [tenantId],
+      );
+      // Read the database clock after acquiring the tenant lock. Every replica
+      // uses the same clock, including across UTC day boundaries.
+      const res = await ctx.query<{ minute_used: number; day_used: number; at: string }>(
+        `WITH tick AS (SELECT clock_timestamp() AS at)
+         SELECT tick.at::text AS at,
+           COUNT(r.tenant_id) FILTER (WHERE r.user_id = $2::uuid
+             AND r.reserved_at > tick.at - ($3::integer * interval '1 millisecond'))::int AS minute_used,
+           COUNT(r.tenant_id) FILTER (WHERE r.reserved_at >=
+             (date_trunc('day', tick.at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))::int AS day_used
+         FROM tick LEFT JOIN ai_assistant_usage r ON r.tenant_id = $1::uuid
+           AND r.reserved_at >= LEAST(tick.at - ($3::integer * interval '1 millisecond'),
+             (date_trunc('day', tick.at AT TIME ZONE 'UTC') AT TIME ZONE 'UTC'))
+         GROUP BY tick.at`,
+        [tenantId, userId, MINUTE_WINDOW_MS],
+      );
+      const counts = res.rows[0]!;
+      if (counts.minute_used >= MAX_QUERIES_PER_MINUTE) {
+        return { allowed: false, reason: `rate limit: max ${MAX_QUERIES_PER_MINUTE} questions per minute` };
+      }
+      if (counts.day_used >= MAX_QUERIES_PER_DAY) {
+        return { allowed: false, reason: `daily budget: max ${MAX_QUERIES_PER_DAY} assistant questions per tenant per day` };
+      }
+      await ctx.query(
+        `INSERT INTO ai_assistant_usage (tenant_id, user_id, reserved_at) VALUES ($1, $2, $3::timestamptz)`,
+        [tenantId, userId, counts.at],
+      );
+      return { allowed: true };
+    });
   }
 }
 
@@ -188,7 +210,7 @@ export interface AssistantCapabilities {
 export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
   private readonly provider: AiProvider;
-  private readonly usage = new UsageController();
+  private readonly usage: UsageController;
 
   constructor(
     private readonly uow: UnitOfWork,
@@ -197,6 +219,7 @@ export class AssistantService {
     private readonly procurement: ProcurementIntelligenceService,
   ) {
     this.provider = new OpenAiCompatibleProvider();
+    this.usage = new UsageController(uow);
   }
 
   /** test/di override — never injected by Nest */
@@ -232,12 +255,13 @@ export class AssistantService {
   }
 
   async query(principal: AssistantPrincipal, question: string): Promise<AssistantAnswer> {
-    const budget = this.usage.check(principal.tenantId, principal.userId);
+    const budget = await this.usage.check(principal.tenantId, principal.userId);
     if (!budget.allowed) {
-      return this.finalize(principal, 'unknown', 'unknown', null, {
-        answer: `Refused: ${budget.reason}`,
-        evidence: { rowsUsed: 0, provider: 'none', usage: { inputTokens: 0, outputTokens: 0 }, params: {} },
-      });
+      return {
+        intent: 'unknown', answer: `Refused: ${budget.reason}`, runId: null,
+        evidence: { intent: 'unknown', permissionRequired: null, windowDays: 0, params: {},
+          rowsUsed: 0, provider: 'none', model: null, usage: { inputTokens: 0, outputTokens: 0 } },
+      };
     }
 
     const classified = classifyIntent(question);
@@ -272,16 +296,28 @@ export class AssistantService {
 
   /** Daily management briefing — deterministic, no LLM required. */
   async briefing(principal: AssistantPrincipal): Promise<{ briefing: string; generatedAt: string; runId: string | null }> {
-    const yesterday = await this.salesSummary(principal, 2);
-    const debts = await this.customerDebts(principal);
-    const alerts = await this.alertsSummary(principal);
-    const cash = await this.cashPosition(principal);
-    const lines = [
-      `Sales yesterday: ${composeAnswer('sales_summary', yesterday)}`,
-      `Receivables: ${composeAnswer('customer_debts', debts).split('\n')[0]}`,
-      `Alerts: ${composeAnswer('alerts_summary', alerts).split('\n')[0]}`,
-      `Cash: ${composeAnswer('cash_position', cash)}`,
-    ];
+    const budget = await this.usage.check(principal.tenantId, principal.userId);
+    if (!budget.allowed) throw new DomainError(`Refused: ${budget.reason ?? 'usage limit exceeded'}`, 'validation_failed');
+    const lines: string[] = [];
+    // A briefing is not a bypass around the individual intent permissions.
+    const can = (intent: keyof typeof INTENT_PERMISSION) =>
+      hasPermission(principal.roles, INTENT_PERMISSION[intent] as Parameters<typeof hasPermission>[1]);
+    if (can('sales_summary')) {
+      const recent = await this.salesSummary(principal, 2);
+      lines.push(`Recent sales: ${composeAnswer('sales_summary', recent)}`);
+    }
+    if (can('customer_debts')) {
+      const debts = await this.customerDebts(principal);
+      lines.push(`Receivables: ${composeAnswer('customer_debts', debts).split('\n')[0]}`);
+    }
+    if (can('alerts_summary')) {
+      const alerts = await this.alertsSummary(principal);
+      lines.push(`Alerts: ${composeAnswer('alerts_summary', alerts).split('\n')[0]}`);
+    }
+    if (can('cash_position')) {
+      const cash = await this.cashPosition(principal);
+      lines.push(`Cash: ${composeAnswer('cash_position', cash)}`);
+    }
     return this.uow.run({ tenantId: principal.tenantId }, async (ctx) => {
       const runId = await this.recordRun(ctx, principal, 'phase7e-briefing', { lines: lines.length });
       return { briefing: lines.join('\n\n'), generatedAt: new Date().toISOString(), runId };
@@ -289,31 +325,23 @@ export class AssistantService {
   }
 
   /**
-   * OCR-assisted supplier invoice extraction. With no OCR provider
-   * configured, image input is REFUSED (not faked) and pasted text is
+   * Supplier invoice text extraction. Image input is refused until a real
+   * OCR transport is implemented and independently verified. Pasted text is
    * parsed deterministically. The result is a review draft — the caller
    * enters it through the normal purchasing workflow or not at all.
    */
   async extractInvoice(principal: AssistantPrincipal, input: { text?: string; imageBase64?: string }): Promise<{ draft: ParsedInvoiceDraft; source: string; runId: string | null }> {
-    const budget = this.usage.check(principal.tenantId, principal.userId);
+    const budget = await this.usage.check(principal.tenantId, principal.userId);
     if (!budget.allowed) throw new DomainError(`Refused: ${budget.reason ?? 'usage limit exceeded'}`, 'validation_failed');
-    let source = 'text';
-    let text = (input.text ?? '').slice(0, 20_000);
-    if (!text && input.imageBase64) {
-      if (!this.provider.isConfigured()) {
-        throw new BadRequestException(
-          'No OCR/AI provider is configured (IDEPOT_AI_API_KEY). Paste the invoice text instead — the deterministic parser works on text without any external service.',
-        );
-      }
-      // the provider's vision path is the only image handling; it is
-      // still constrained to TEXT EXTRACTION, not decisions or postings
-      const completion = await this.provider.rephrase(
-        'Extract raw text only',
-        'This capability is handled by the text parser — image extraction requires the OCR-enabled provider build.',
-      );
-      text = completion.text;
-      source = 'image+provider';
+    // A text-only completion provider cannot perform OCR. Never send a
+    // placeholder prompt and pass off its generated text as image evidence.
+    // Reject image input even when a text provider is configured.
+    if (input.imageBase64 !== undefined) {
+      throw new BadRequestException('Image OCR is not implemented. Paste verified invoice text instead.');
     }
+    const source = 'text';
+    const text = (input.text ?? '').trim().slice(0, 20_000);
+    if (!text) throw new BadRequestException('Invoice text is required.');
     const draft = parseInvoiceText(text);
     const runId = await this.uow.run({ tenantId: principal.tenantId }, async (ctx) =>
       this.recordRun(ctx, principal, 'phase7e-invoice-extraction', {

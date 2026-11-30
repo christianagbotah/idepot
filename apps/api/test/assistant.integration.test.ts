@@ -155,7 +155,7 @@ describe('phase 7e assistant: fixed intents, usage limits, no write path', () =>
       .set(owner)
       .send({ imageBase64: 'aGVsbG8=' });
     expect(res.status).toBe(400);
-    expect(JSON.stringify(res.body)).toContain('No OCR/AI provider is configured');
+    expect(JSON.stringify(res.body)).toContain('Image OCR is not implemented');
   });
 
   it('serves the daily management briefing from real data', async () => {
@@ -164,7 +164,7 @@ describe('phase 7e assistant: fixed intents, usage limits, no write path', () =>
       .set(owner);
     expect(res.status).toBe(200);
     const r = res.body as { briefing: string; generatedAt: string };
-    expect(r.briefing).toContain('Sales yesterday');
+    expect(r.briefing).toContain('Recent sales');
     expect(r.briefing).toContain('Receivables');
     expect(r.briefing).toContain('₵50.00'); // open credit invoice
   });

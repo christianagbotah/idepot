@@ -4,7 +4,7 @@
  * Directive 010 Priority 4 — conversational AI assistant UI.
  * Chat over the FIXED intent catalog (every answer carries its evidence:
  * intent, permission, provider, rows used), the daily management
- * briefing, and OCR-assisted supplier invoice extraction that produces a
+ * briefing, and Supplier invoice text extraction that produces a
  * REVIEW DRAFT for manual entry — never an automatic posting.
  */
 
@@ -204,11 +204,10 @@ export default function AssistantPage() {
 
       {tab === 'extract' && (
         <section className="card" style={{ marginTop: 'var(--idp-space-4)' }}>
-          <h2>OCR-assisted supplier invoice extraction</h2>
+          <h2>Supplier invoice text extraction</h2>
           <p className="muted">
             Paste the supplier invoice text (OCR output or typed). The deterministic parser builds a REVIEW DRAFT —
-            you enter it through the purchasing workflow; nothing is posted automatically. Image input requires a
-            configured AI provider; without one, text always works.
+            you enter it through the purchasing workflow; nothing is posted automatically. Direct image OCR is not available yet.
           </p>
           <textarea
             className="input"

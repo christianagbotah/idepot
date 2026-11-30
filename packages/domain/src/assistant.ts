@@ -37,8 +37,8 @@ export const INTENT_PERMISSION: Record<Exclude<AssistantIntent, 'unknown' | 'hel
   stockout_risk: 'intelligence:read',
   customer_debts: 'sales:read',
   supplier_performance: 'purchasing:read',
-  cash_position: 'intelligence:read',
-  profitability: 'intelligence:read',
+  cash_position: 'financial-report:read',
+  profitability: 'financial-report:read',
   alerts_summary: 'intelligence:read',
 };
 

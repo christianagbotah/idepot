@@ -59,6 +59,10 @@ export interface RunMigrationsOptions {
    * the cluster-global `idepot_app`, and production refuses `idepot_app_dev`.
    */
   appRoleName?: string;
+  /** Lock CONNECT privileges to this database owner and environment login.
+   * Required by production runs; explicitly enabled by security fixtures.
+   */
+  isolateDatabase?: boolean;
   /** Directory containing ordered *.sql migrations. */
   migrationsDir?: string;
 }
@@ -248,6 +252,45 @@ async function provisionRoles(client: Client, opts: RunMigrationsOptions): Promi
   return out;
 }
 
+/** Restrict ONLY the database named in this migration connection. We never
+ * alter other databases' ACLs or terminate sessions. Every iDepot database
+ * in a shared cluster must be configured this way before any serves traffic.
+ */
+async function isolateDatabaseConnect(client: Client, loginRole: string): Promise<void> {
+  const identity = await client.query<{ db: string; owner: string }>(
+    `SELECT current_database() AS db, pg_get_userbyid(datdba) AS owner
+       FROM pg_database WHERE datname = current_database()`,
+  );
+  const { db, owner } = identity.rows[0]!;
+  if (owner === loginRole || owner === APP_ROLE) {
+    throw new Error('database must be owned by a separate migration role');
+  }
+  const ident = (v: string) => '"' + v.replace(/"/g, '""') + '"';
+  await client.query('BEGIN');
+  try {
+    await client.query(`REVOKE CONNECT ON DATABASE ${ident(db)} FROM PUBLIC, ${ident(APP_ROLE)}`);
+    await client.query(`GRANT CONNECT ON DATABASE ${ident(db)} TO ${ident(loginRole)}`);
+    const unsafe = await client.query<{ rolname: string }>(
+      `SELECT r.rolname FROM pg_roles r
+        WHERE r.rolcanlogin AND NOT r.rolsuper AND r.rolname::text <> $1::text AND r.rolname::text <> $2::text
+          AND (r.rolname::text = $3::text OR pg_has_role(r.oid, ($3::text)::regrole, 'MEMBER'))
+          AND has_database_privilege(r.oid, current_database(), 'CONNECT')`,
+      [loginRole, owner, APP_ROLE],
+    );
+    if (unsafe.rows.length > 0) {
+      throw new Error('database CONNECT is still granted to other iDepot roles; owner must remove explicit grants before deployment');
+    }
+    const access = await client.query<{ allowed: boolean }>(
+      `SELECT has_database_privilege($1::name, current_database(), 'CONNECT') AS allowed`, [loginRole],
+    );
+    if (!access.rows[0]?.allowed) throw new Error('environment application login lacks database CONNECT');
+    await client.query('COMMIT');
+  } catch (err) {
+    await client.query('ROLLBACK');
+    throw err;
+  }
+}
+
 export async function runMigrations(opts: RunMigrationsOptions): Promise<AppliedMigration[]> {
   const dir = opts.migrationsDir ?? new URL('.', import.meta.url).pathname;
   const files = readdirSync(dir)
@@ -270,6 +313,10 @@ export async function runMigrations(opts: RunMigrationsOptions): Promise<Applied
         `[migrations] app login role: ${roles.loginRole} ` +
           `(group grant target: ${APP_ROLE}; password ${roles.loginPasswordWritten ? 'provisioned' : 'untouched'})`,
       );
+    }
+    if (opts.isolateDatabase || process.env.NODE_ENV === 'production') {
+      if (!roles.loginRole) throw new Error('database isolation requires a dedicated application login');
+      await isolateDatabaseConnect(client, roles.loginRole);
     }
     await client.query(`CREATE TABLE IF NOT EXISTS schema_migration (
       name text PRIMARY KEY,

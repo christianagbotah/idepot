@@ -91,8 +91,8 @@ beforeAll(async () => {
   await TPG.createDatabase(DB_B);
   // Environment A and B each run the full migration stack on their own
   // database with their OWN login role + password (the deployed topology).
-  await runMigrations({ adminUrl: TPG.adminUrlFor(DB_A), appRoleName: ROLE_A, appRolePassword: PW_A });
-  await runMigrations({ adminUrl: TPG.adminUrlFor(DB_B), appRoleName: ROLE_B, appRolePassword: PW_B });
+  await runMigrations({ adminUrl: TPG.adminUrlFor(DB_A), appRoleName: ROLE_A, appRolePassword: PW_A, isolateDatabase: true });
+  await runMigrations({ adminUrl: TPG.adminUrlFor(DB_B), appRoleName: ROLE_B, appRolePassword: PW_B, isolateDatabase: true });
   urlA = TPG.adminUrlFor(DB_A);
   urlB = TPG.adminUrlFor(DB_B);
 
@@ -148,6 +148,11 @@ describe('ADR-0005: two isolated environments on one cluster', () => {
     await expect(loginAs(ROLE_B, PW_A, DB_B)).rejects.toThrow(/password authentication failed|AssertionError|auth/i);
   });
 
+  it('rejects correct-password connections to the other environment database', async () => {
+    await expect(loginAs(ROLE_A, PW_A, DB_B)).rejects.toThrow(/permission denied for database/i);
+    await expect(loginAs(ROLE_B, PW_B, DB_A)).rejects.toThrow(/permission denied for database/i);
+  });
+
   it('is a member of the idepot_app grant target and inherits its privileges without owning anything', async () => {
     const a = await loginAs(ROLE_A, PW_A, DB_A);
     try {
@@ -191,7 +196,7 @@ describe('ADR-0005: two isolated environments on one cluster', () => {
       await admin.end();
     }
 
-    const reapplied = await runMigrations({ adminUrl: urlA, appRoleName: ROLE_A, appRolePassword: `${PW_A}-rotated` });
+    const reapplied = await runMigrations({ adminUrl: urlA, appRoleName: ROLE_A, appRolePassword: `${PW_A}-rotated`, isolateDatabase: true });
     expect(reapplied.every((m) => m.action === 'skipped-identical')).toBe(true); // idempotent
 
     const admin2 = await adminClient('postgres');

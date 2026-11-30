@@ -19,7 +19,7 @@ import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
 import type { INestApplication } from '@nestjs/common';
 import type { ApiFixture } from './helpers.js';
-import { createApiFixture } from './helpers.js';
+import { createApiFixture, login, seedUser } from './helpers.js';
 import { AssistantService } from '../src/intelligence/assistant.service.js';
 import type { AiProvider } from '../src/intelligence/assistant.service.js';
 
@@ -193,6 +193,27 @@ describe('Directive 010: AI correctness and security matrix', () => {
     expect(res.status).toBe(403); // guard rejects before any handler/validation logic
   });
 
+  it('procurement permission does not grant finance or sales disclosure through AI', async () => {
+    const email = 'ai-procurement@tenant-a.test';
+    const password = 'Procurement-Test-Pass-1';
+    await seedUser(fx.admin, fx.tenantA.tenantId, email, password, ['procurement']);
+    const token = await login(app, fx.tenantA.slug, email, password);
+    const headers = { Authorization: `Bearer ${token}` };
+    for (const route of ['overview', 'receivables', 'reconciliation', 'profitability', 'stock-counts']) {
+      expect((await request(app.getHttpServer()).get(`/api/intelligence/financial/${route}`).set(headers)).status).toBe(403);
+    }
+    const briefing = await request(app.getHttpServer()).get('/api/intelligence/assistant/briefing').set(headers);
+    expect(briefing.status).toBe(200);
+    expect(briefing.body.briefing).not.toContain('Recent sales:');
+    expect(briefing.body.briefing).not.toContain('Receivables:');
+    expect(briefing.body.briefing).not.toContain('Cash:');
+    const cash = await request(app.getHttpServer()).post('/api/intelligence/assistant/query').set(headers)
+      .send({ question: 'what is our cash position?' });
+    expect(cash.status).toBe(201);
+    expect(cash.body.answer).toContain('financial-report:read');
+    expect(cash.body.evidence.rowsUsed).toBe(0);
+  });
+
   /* ---------------------------- prompt injection ------------------------------- */
 
   it('prompt-injection payloads classify into the fixed intent catalog and never execute', async () => {
@@ -297,6 +318,24 @@ describe('Directive 010: AI correctness and security matrix', () => {
       expect(run.rows[0]!.provider).toBe('stub-provider'); // auditable provider trail
     } finally {
       (svc as unknown as { provider: AiProvider }).provider = originalProvider;
+    }
+  });
+
+  it('rejects image extraction even with a configured text provider', async () => {
+    let invoked = false;
+    svc.useProvider({
+      id: 'text-only', model: 'test', isConfigured: () => true,
+      rephrase: async () => { invoked = true; throw new Error('must not be called'); },
+    });
+    try {
+      const res = await request(app.getHttpServer())
+        .post('/api/intelligence/assistant/extract-invoice').set(ownerA)
+        .send({ imageBase64: 'aGVsbG8=' });
+      expect(res.status).toBe(400);
+      expect(JSON.stringify(res.body)).toContain('Image OCR is not implemented');
+      expect(invoked).toBe(false);
+    } finally {
+      svc.useProvider(originalProvider);
     }
   });
 

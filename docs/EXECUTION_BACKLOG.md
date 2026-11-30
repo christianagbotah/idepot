@@ -121,3 +121,11 @@ quarantines instead of inventing rows (`legacyStoreCreditsFound` semantics).
 - 2026-11-30 Round 007: review 5901466828 corrections P0-1..P0-6 + P1; 13-test hermetic deployment suite (420→433 integration); staging role CREATEROLE; monorepo standalone web path; pg workspace-dep closure in the packager; external-server test mode uses the app role (PG 18 GA verification enabler); PG 18.6 GA full-suite PASS; runbook rewritten to the corrected flow.
 - 2026-11-14 Phase 6 PR #14 review round: six deployment-blocking defects recorded by the owner (review 5901466828).
 - 2026-11-12 Phase 5 merged into main (squash 776d2eb); Phase 6 gate docs (0c7d665).
+
+## Owner intake checkpoint — 2026-11-30 (after Directive 010)
+
+- Recovered combined head `ad1ecb9`; all original source ZIP checksums and bundle integrity validated.
+- Prepared candidate-only database CONNECT ACL, persistent assistant request quota (0031), fail-closed OCR, financial AI RBAC, and Node 24 native CI corrections; see `docs/security/owner-d010-intake.md`.
+- Static syntax/YAML/whitespace gates passed; full npm install and execution blocked in isolated environment. No claim of independent tests on the new head.
+- P0: publish source using authenticated development Git transport, reconcile owner main `09898be` (preserve PR #19 financial tests and COGS logic), run complete independent CI; no merge/staging until verified.
+- P1: actual vision/OCR, provider answer fidelity, token/cost budget, quota retention, PG16/18 and live hardware/native builds; P2: staging and UAT, authorized migration reconciliation. Production depot1 untouched.
