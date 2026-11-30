@@ -300,7 +300,7 @@ export async function runMigrations(opts: RunMigrationsOptions): Promise<Applied
         await client.query(sql);
         await client.query(
           'INSERT INTO schema_migration (name, checksum) VALUES ($1, $2)',
-          [file],
+          [file, checksum],
         );
         await client.query('COMMIT');
         applied.push({ name: file, checksum, action: 'applied' });

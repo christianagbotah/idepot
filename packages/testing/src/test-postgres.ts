@@ -279,10 +279,18 @@ async function connectExternal(url: string): Promise<TestPostgres> {
       const c = new Client({ connectionString: url });
       await c.connect();
       try {
+        // ADR-0005 (Round 008): the migration runner no longer touches the
+        // cluster-global idepot_app password at all, so the HARNESS owns this
+        // credential on test clusters — same constant-value sync the embedded
+        // mode already performs. Convergent (every worker sets the same
+        // value), so the old parallel-fixture password-rotation race cannot
+        // return; rotation now happens per environment on idepot_app_<env>.
         await c.query(`DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${APP_USER}') THEN
     CREATE ROLE ${APP_USER} LOGIN PASSWORD '${APP_PASSWORD}';
+  ELSE
+    ALTER ROLE ${APP_USER} LOGIN PASSWORD '${APP_PASSWORD}';
   END IF;
 END $$;`);
       } finally {
