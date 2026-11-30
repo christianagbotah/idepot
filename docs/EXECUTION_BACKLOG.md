@@ -7,6 +7,21 @@ tracks EXECUTION state, not intent.
 
 ---
 
+## Owner-side execution checkpoint (2026-11-30, Round 010 — Directive 010 final verification & export)
+
+| Workstream | Verified position | Release gate |
+|---|---|---|
+| Combined verification (§1) | Clean-room clone + `npm ci` at exact head `b1fa55e` on `test/combined-d010-20261130`: lint 0 errors · typecheck:clean 0 errors · production build · **unit 331/331 (21 files)** · **integration 522/522 (41 files, 7 batches, embedded PG 18.4)** · migrations 26/26 from-zero + idempotent rerun on real PG · audits both chains exit 0 · gitleaks 8.30.1 (pinned) 0 leaks. Reported ONLY from the combined branch run, never from per-workstream results | owner review |
+| Real defects caught by combined gates | (1) D009 print wiring never passed full lint/typecheck (DI import disables + typecheck paths for print-templates/hardware — `bf60aab`); (2) newly published high/critical advisories in the Expo toolchain (tar/@xmldom/xmldom/cacache via @expo/config) — root overrides + surgical 29-entry lockfile re-resolution; full regen drifted 690 entries and broke the pinned web tree, rejected (`621f0ae`+`5991ce4`); (3) both new intelligence dashboards crashed on load — `/warehouses` is a paged ListDto, not a bare array (the b609b7a class) — forecast + procurement pages fixed (`b1fa55e`) | fixed on branch |
+| AI correctness & security (§2) | NEW 10-test `ai-security` suite: cross-tenant isolation on all four AI families, cashier 403 sweep across every intelligence endpoint, prompt-injection payload resistance (fixed intents only, no 500s, no leakage, no write footprint), failing-provider → deterministic fallback honestly labelled, working provider rephrases recorded in `ai_model_run`, empty-tenant honest states; plus assistant/forecast/alerts suites on real posted data | owner review |
+| UI/UX verification (§3) | 43 screenshots on the REAL production build + compiled API + seeded demo database (150 backdated sales, 12 procure-to-pay cycles, 8 customers, 4 suppliers): 7 screens × 3 viewports (desktop/tablet/mobile) × 2 themes; light/dark verified pixel-level; KPI dashboards render from rebuilt watermarked snapshots — no hardcoded figures | owner review |
+| Source preservation (§4–5) | `idepot-full-directive-010.bundle` (all D008/D009/D010 branches + combined verification branch, full history) + `git bundle verify` + clean-restore into a separate repository; single downloadable `idepot-directive-010-complete.zip` (bundle + SHA256SUMS + commit manifest + verification logs + test-result JSONs + integration inventories + screenshots + updated backlog + completion report; no credentials/deps/caches) | preserved |
+| Continuous development (§6) | Outstanding unblocked work continues per the gates below; production infrastructure and the live legacy depot application untouched; no production-readiness claim until independent verification, staging and deployment gates pass | ongoing |
+
+**Next unblocked tasks:** owner review/integration of the combined branch (or cherry-pick the four gate-fix commits onto the component branches); GitHub push/CI restoration to run the PG16 embedded gate on this exact head; owner signing credentials for native installers; staging VPS capacity gates unchanged (owner-gated).
+
+---
+
 ## Owner-side execution checkpoint (2026-11-30, Round 009 — Directive 009)
 
 | Workstream | Verified position | Release gate |
