@@ -5,7 +5,10 @@
   "description": "iDepot mobile app (Android/iOS) \u2014 React Native field terminal: lookup, stocktaking, salesrep flows with offline SQLite capture and idempotent sync",
   "main": "index.js",
   "scripts": {
-    "note": "typecheck/build run inside the platform-gated CI job (deps installed there) \u2014 see README"
+    "android": "expo run:android",
+    "ios": "expo run:ios",
+    "prebuild:android": "expo prebuild --platform android --no-install",
+    "prebuild:ios": "expo prebuild --platform ios --no-install"
   },
   "dependencies": {
     "@idepot/contracts": "*",
@@ -14,7 +17,8 @@
     "@idepot/print-templates": "*",
     "expo-sqlite": "^14.0.0",
     "react": "18.3.1",
-    "react-native": "0.76.5"
+    "react-native": "0.76.5",
+    "expo": "~52.0.0"
   },
   "devDependencies": {
     "typescript": "^5.9.0"

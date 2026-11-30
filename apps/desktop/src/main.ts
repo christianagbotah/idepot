@@ -101,3 +101,65 @@ export async function bootOfflineEngine(opts: {
     },
   });
 }
+
+/* ---------------- hardware bridge (Directive 009 P5) ---------------------- */
+
+import { invoke } from '@tauri-apps/api/core';
+import {
+  EscposPrinterAdapter,
+  GuardedDrawerAdapter,
+  type DrawerTransport,
+  type PrinterTransport,
+} from '@idepot/hardware';
+
+/**
+ * ESC/POS over TCP through the Rust host (network receipt printers and
+ * drawer kicks — the common depot configuration). The rendered bytes come
+ * from @idepot/hardware's pure renderer; the Rust command only moves them
+ * onto the wire and reports the byte count.
+ */
+class TauriTcpPrinterTransport implements PrinterTransport {
+  constructor(
+    readonly id: string,
+    private readonly host: string,
+    private readonly port: number,
+  ) {}
+
+  async send(bytes: Uint8Array): Promise<void> {
+    const sent = await invoke<number>('escpos_tcp_print', {
+      host: this.host,
+      port: this.port,
+      bytes: Array.from(bytes),
+    });
+    if (sent !== bytes.length) throw new Error(`printer transport sent ${sent}/${bytes.length} bytes`);
+  }
+}
+
+/** Cash drawer kick over the same TCP bridge (ESC/POS pin 2 pulse). */
+class TauriTcpDrawerTransport implements DrawerTransport {
+  constructor(
+    readonly id: string,
+    private readonly host: string,
+    private readonly port: number,
+  ) {}
+
+  async rawKick(): Promise<void> {
+    await invoke('drawer_kick', { host: this.host, port: this.port });
+  }
+}
+
+export interface HardwareBridgeConfig {
+  host: string;
+  port: number;
+  /** shift guard resolved against the API — never bypassed client-side */
+  isOpenShift: (shiftId: string) => Promise<boolean>;
+}
+
+/** Build the real printer + drawer adapters for the desktop POS. */
+export async function bootHardwareBridge(config: HardwareBridgeConfig) {
+  const printer = new EscposPrinterAdapter(`tcp://${config.host}:${config.port}`, new TauriTcpPrinterTransport('escpos-tcp', config.host, config.port));
+  const drawer = new GuardedDrawerAdapter(`drawer-tcp://${config.host}:${config.port}`, new TauriTcpDrawerTransport('drawer-tcp', config.host, config.port), {
+    isOpenShift: config.isOpenShift,
+  });
+  return { printer, drawer };
+}

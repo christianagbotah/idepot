@@ -50,3 +50,18 @@ point at the Lightworld update host and are deployment configuration.
    hardware profile attached to the code.
 3. Revocation (`POST /api/devices/:id/revoke`) immediately blocks the
    terminal's sync — the credential-rotation path.
+
+## Directive 009 round (2026-11-30): hardware bridge + platform CI
+
+- `escpos_tcp_print` / `drawer_kick` Tauri commands (Rust, std::net only):
+  raw-transport bridge for network ESC/POS printers and the cash drawer.
+  The rendered bytes come from `@idepot/hardware`'s pure renderer; the
+  Rust side never mutates content. Drawer authorization lives in the
+  frontend (`GuardedDrawerAdapter`: open-shift guard + per-sale dedupe).
+- `bootHardwareBridge` in `src/main.ts` wires the adapters over `invoke`.
+- `.github/workflows/desktop.yml` builds UNSIGNED Windows (MSVC) and
+  macOS (aarch64) bundles on GitHub-hosted runners plus a two-platform
+  `cargo check` gate. Signing activates automatically when the owner
+  configures the documented secrets (Windows Authenticode / macOS
+  Developer ID + notarization). Until then: source-verified, unsigned,
+  and the release notes must say so.
