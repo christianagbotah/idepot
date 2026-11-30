@@ -42,6 +42,8 @@ import { IntelligenceService } from './intelligence.service.js';
 import { DemandForecastService } from './forecast.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { ProcurementIntelligenceService } from './procurement.service.js';
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
+import { FinancialIntelligenceService } from './financial.service.js';
 
 type Principal = { userId: string; tenantId: string; displayName: string };
 
@@ -106,6 +108,7 @@ export class IntelligenceController {
     private readonly service: IntelligenceService,
     private readonly forecasts: DemandForecastService,
     private readonly procurement: ProcurementIntelligenceService,
+    private readonly financial: FinancialIntelligenceService,
     private readonly uow: UnitOfWork,
   ) {}
 
@@ -218,6 +221,67 @@ export class IntelligenceController {
     const p = principalOf(req);
     const dto = parseBody(ConvertToDraftPoSchema, body);
     return this.procurement.convertToDraftPo(p, dto);
+  }
+
+  /* ---------------------- Phase 7d financial intelligence ------------------ */
+
+  /**
+   * Financial overview: credit risk + late-payment probability per
+   * customer, AR aging, weekly cash-flow projection, working-capital
+   * metrics, daily-sales anomalies and customer segmentation. READ-ONLY.
+   */
+  @Get('financial/overview')
+  @RequirePermissions('intelligence:read')
+  financialOverview(
+    @Req() req: Request,
+    @Query('windowDays') windowDays?: string,
+    @Query('horizonDays') horizonDays?: string,
+    @Query('safetyBuffer') safetyBuffer?: string,
+  ) {
+    const p = principalOf(req);
+    return this.financial.overview(p, {
+      windowDays: windowDays ? Number(windowDays) : undefined,
+      horizonDays: horizonDays ? Number(horizonDays) : undefined,
+      safetyBuffer: safetyBuffer ? Number(safetyBuffer) : undefined,
+    });
+  }
+
+  /** Prioritised collections list (advisory, explainable scoring). */
+  @Get('financial/receivables')
+  @RequirePermissions('intelligence:read')
+  financialReceivables(@Req() req: Request) {
+    return this.financial.receivables(principalOf(req));
+  }
+
+  /** Payment-reconciliation suggestions for unapplied payments (advisory). */
+  @Get('financial/reconciliation')
+  @RequirePermissions('intelligence:read')
+  financialReconciliation(
+    @Req() req: Request,
+    @Query('tolerancePct') tolerancePct?: string,
+  ) {
+    return this.financial.reconciliation(principalOf(req), {
+      tolerancePct: tolerancePct ? Number(tolerancePct) : undefined,
+    });
+  }
+
+  /** Product gross-margin intelligence with recent/prior trend split. */
+  @Get('financial/profitability')
+  @RequirePermissions('intelligence:read')
+  financialProfitability(
+    @Req() req: Request,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    return this.financial.profitability(principalOf(req), {
+      windowDays: windowDays ? Number(windowDays) : undefined,
+    });
+  }
+
+  /** Cycle-count prioritisation (value, movement, staleness, shrinkage). */
+  @Get('financial/stock-counts')
+  @RequirePermissions('intelligence:read')
+  financialStockCounts(@Req() req: Request) {
+    return this.financial.stockCountPriorities(principalOf(req));
   }
 
   /** Run rule evaluations now. Each rule gets its own transaction and
