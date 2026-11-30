@@ -548,7 +548,7 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     expect(state).toContain(`current=${SHORT_SHA}`);
     expect(state).toContain('previous=none');
     // P0-5: secrets in files with 0600, never in output
-    for (const f of ['.env.api', '.env.web', '.env.seed', '.pgpassword', '.pgadminurl']) {
+    for (const f of ['.env.api', '.env.web', '.env.seed', '.pgpassword', '.pgadminurl', '.app-role-password']) {
       const p = join(APP_ROOT, f);
       expect(existsSync(p)).toBe(true);
       expect(statSync(p).mode & 0o077).toBe(0); // no group/other access
@@ -556,6 +556,39 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     const envApi = readFileSync(join(APP_ROOT, '.env.api'), 'utf8');
     expect(envApi).toContain('IDEPOT_DATABASE_URL=postgresql://');
     expect(envApi).toContain('IDEPOT_JWT_SECRET=');
+    // Owner review 6107460957: the app must not run as the migration/table owner.
+    expect(envApi).toContain('IDEPOT_DATABASE_URL=postgresql://idepot_app:');
+    expect(envApi).toContain(`IDEPOT_DATABASE_ADMIN_URL=postgresql://${PG_ROLE}:`);
+    const envWeb = readFileSync(join(APP_ROOT, '.env.web'), 'utf8');
+    expect(envWeb).not.toContain('IDEPOT_DATABASE_URL=');
+    expect(envWeb).not.toContain('IDEPOT_DATABASE_ADMIN_URL=');
+    expect(envWeb).not.toContain('IDEPOT_JWT_SECRET=');
+    const appPassword = readFileSync(join(APP_ROOT, '.app-role-password'), 'utf8').trim();
+    expect(appPassword.length).toBeGreaterThanOrEqual(12);
+    const appDb = new Client({
+      connectionString: `postgresql://idepot_app:${appPassword}@${TPG.host}:${TPG.port}/${PG_DB}`,
+    });
+    await appDb.connect();
+    try {
+      const role = await appDb.query<{ role: string; rolsuper: boolean; rolcreaterole: boolean; rolbypassrls: boolean; relowner: string }>(
+        "SELECT current_user AS role, r.rolsuper, r.rolcreaterole, r.rolbypassrls, (SELECT relowner::regrole::text FROM pg_class WHERE relname='app_user') AS relowner FROM pg_roles r WHERE r.rolname = current_user",
+      );
+      expect(role.rows[0]!.role).toBe('idepot_app');
+      expect(role.rows[0]!.rolsuper).toBe(false);
+      expect(role.rows[0]!.rolcreaterole).toBe(false);
+      expect(role.rows[0]!.rolbypassrls).toBe(false);
+      expect(role.rows[0]!.relowner).not.toBe('idepot_app');
+      // Direct raw SQL without tenant context must see zero rows under RLS.
+      const noTenant = await appDb.query<{ n: string }>('SELECT count(*)::text AS n FROM app_user');
+      expect(Number(noTenant.rows[0]!.n)).toBe(0);
+      await appDb.query('BEGIN');
+      await appDb.query("SELECT set_config('app.tenant_id', $1, true)", ['00000000-0000-4000-8000-000000000000']);
+      const otherTenant = await appDb.query<{ n: string }>('SELECT count(*)::text AS n FROM app_user');
+      expect(Number(otherTenant.rows[0]!.n)).toBe(0);
+      await appDb.query('ROLLBACK');
+    } finally {
+      await appDb.end();
+    }
     expect(fullOutput).not.toContain(MOCKS.pgSentinel);
     expect(fullOutput).not.toContain(MOCKS.jwtSentinel);
     // P0-5: no password ever reached a mock's argv (psql records argv only)
