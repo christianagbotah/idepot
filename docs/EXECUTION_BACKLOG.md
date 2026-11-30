@@ -7,7 +7,24 @@ tracks EXECUTION state, not intent.
 
 ---
 
-## Execution checkpoint (2026-11-30, Round 007)
+## Owner-side execution checkpoint (2026-11-30, Round 008)
+
+| Workstream | Verified position | Release gate |
+|---|---|---|
+| Financial review 5852472160 | **Complete**: source-equivalent owner PR #19 CI run 46362523051 passed 146 unit / 402 integration / security; merged to main as `09898be74dad744f94bdc28f7cb3954aa9c0addd`; external PR #17 closed as duplicate | merged |
+| Phase 6 prior corrections | z.ai fork PR #18 source tree mirrored exactly into owner draft PR #20; 13 hermetic packaging/deploy tests | **NOT MERGED** |
+| Phase 6 new security review | initial 6107460957 found API ran as migration/table owner (RLS bypass). Owner PR #20 now separates app role credentials, blocks predictable production role password, removes privileged API/web env, removes NestJS admin pool and introduces **additive migration 0022 SECURITY DEFINER tenant lookups** | exact-head CI / code review needed |
+| Phase 6 CI reproducibility | diagnostic CI identified tracked benchmark outputs plus Python schema `scripts/__pycache__/` dirtying build tree. Targeted clean-tree exclusions and .gitignore fix committed. Earlier run passed 432 of 433 integration tests; final test failure was cross-suite rotation of the global `idepot_app` password. RLS regression now uses `SET ROLE idepot_app` to avoid that race, and explicitly verifies tenant lookup functions. | latest run pending; never claim 433/433 until exact-head succeeds |
+| Staging VPS | 2026-11-30 read-only: **83% disk, ~55GiB free**; **swap 3GiB/3GiB occupied**, RAM ~1.8GiB available, no staging DNS or install | blocked |
+| Full-data client migration #9 | only schema/synthetic fixtures have been tested; authorized sanitized full-data dump and accountant sign-off not yet supplied | blocked |
+| Native desktop/mobile | code/config foundation only; no verified Windows, macOS, iOS, Android binaries | platform builds pending |
+
+**Next unblocked tasks:** finish PR #20 security/CI corrections; check migrations 0001–0022 from zero and their idempotent rerun, tenant login under a non-owner app role, 13 hermetic deploy tests, signed checksums and new off-VPS artifact. Audit cluster-global `idepot_app` password collisions before staging, and do not reuse the pre-security-fix archive from `dc0dfd3`. Preserve the legacy depot application and every co-hosted service.
+
+---
+
+
+## Historical execution checkpoint (2026-11-30, Round 007; superseded by Round 008)
 
 | Item | State |
 |---|---|

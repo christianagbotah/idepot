@@ -5,7 +5,7 @@ Target: user-visible staging of the **merged `main`** (NOT any feature branch)
 for owner/UAT testing, tracked in
 [issue #10](https://github.com/christianagbotah/idepot/issues/10).
 
-## Current status (2026-11-12): READY TO EXECUTE (assets) — blocked on infrastructure access
+## Current status (2026-11-30): NOT APPROVED FOR DEPLOY — infrastructure and RLS security gates remain
 
 | Gate | Status |
 |---|---|
@@ -21,9 +21,17 @@ either (a) the owner executing this runbook, or (b) a separately agreed
 deployment channel. **No staging claim may be made until the verification
 section below is completed and independently checked over HTTPS.**
 
+### Updated staging safety evidence (2026-11-30)
+
+- Latest owner-authorized VPS read-only check: **83% disk usage / ~55 GiB free**, but **swap 3 GiB/3 GiB occupied** and only about **1.8 GiB RAM available**. Staging DNS and installation remain absent.
+- The previously published `dc0dfd3` release archive is **not approved**: it configured the HTTP API pool as the migration/table-owner role, bypassing ordinary PostgreSQL RLS.
+- Owner draft PR #20 now eliminates the privileged runtime pool: migration 0022 creates narrowly scoped `SECURITY DEFINER` tenant ID/slug lookup functions; HTTP authentication uses `PG_POOL` as non-owner `idepot_app`. Admin role credentials belong only to standalone migrations/seeding, never to PM2 API/web env.
+- Provision staging in a PostgreSQL instance/cluster that **does not share the global `idepot_app` role** with any other deployed application; concurrent role password rotation on the same cluster can break other applications. Design the long-term per-environment role approach before production cutover.
+- Verify latest CI + 13 hermetic deployment tests, fresh real-PostgreSQL RLS negative cases, 22 migrations from zero + idempotent rerun, correct off-VPS release checksums/boot evidence before any `--execute` command.
+
 ## CAPACITY GATE (HARD — read first, 2026-11-12 preflight facts)
 
-The 2026-11-12 read-only owner-authorized inspection found:
+The earlier 2026-11-12 read-only owner-authorized inspection found (historical baseline):
 
 - **Disk: 313 GB total, 279 GB used, only ~32 GB free (90% used).**
 - **RAM ~7 GiB available; 3 GiB swap — fully occupied (0 free).**
