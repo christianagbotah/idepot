@@ -35,3 +35,29 @@
   --idp-shadow-card: 0 1px 2px rgba(23, 32, 42, 0.06), 0 1px 3px rgba(23, 32, 42, 0.1);
   --idp-shadow-pop: 0 8px 24px rgba(23, 32, 42, 0.16);
 }
+
+/* ---------------- Directive 010 P6 — dark theme (data-theme="dark") -------- */
+/* Token-level override only: every component reads the same variables, so the
+   whole app flips consistently. Print styles keep light backgrounds via the
+   print media query in globals.css. */
+[data-theme='dark'] {
+  --idp-color-bg: #0f141a;
+  --idp-color-surface: #1a222b;
+  --idp-color-text: #e8edf2;
+  --idp-color-text-muted: #9aa7b4;
+  --idp-color-primary: #5b8def;
+  --idp-color-primary-hover: #7aa3f4;
+  --idp-color-danger: #f0716a;
+  --idp-color-success: #3ddc97;
+  --idp-color-warning: #ffb74d;
+  --idp-color-border: #2c3742;
+  --idp-shadow-card: 0 1px 2px rgba(0, 0, 0, 0.4), 0 1px 3px rgba(0, 0, 0, 0.5);
+  --idp-shadow-pop: 0 8px 24px rgba(0, 0, 0, 0.6);
+  color-scheme: dark;
+}
+[data-theme='dark'] .sev-critical { background: #3d1717; color: #ff9c96; }
+[data-theme='dark'] .sev-warning { background: #3d2f14; color: #ffcf7d; }
+[data-theme='dark'] .sev-info { background: #16263d; color: #8db8ff; }
+[data-theme='dark'] .btn-danger { background: #a30d0d; color: #fff; }
+[data-theme='dark'] .chat-msg.user { background: var(--idp-color-primary); }
+.theme-toggle { font-size: 1.05rem; line-height: 1; padding: 6px 10px; }

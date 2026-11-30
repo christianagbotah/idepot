@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { clearSession, useSession } from '../../lib/session';
+import ThemeToggle from '../../components/theme-toggle';
 
 interface NavLink {
   href: string;
@@ -163,6 +164,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <button className="btn" type="submit">Search</button>
         </form>
         <div className="toolbar">
+          <ThemeToggle />
           <div className="app-user">
             <div style={{ fontWeight: 600 }}>{u.displayName}</div>
             <div className="muted">
