@@ -568,22 +568,39 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     expect(envWeb).not.toContain('IDEPOT_JWT_SECRET=');
     const appPassword = readFileSync(join(APP_ROOT, '.app-role-password'), 'utf8').trim();
     expect(appPassword.length).toBeGreaterThanOrEqual(12);
-    const appDb = new Client({
-      connectionString: `postgresql://idepot_app:${appPassword}@${TPG.host}:${TPG.port}/${PG_DB}`,
-    });
+    // Other parallel integration fixtures may rotate cluster-global
+    // idepot_app passwords. SET ROLE on this suite's OWN database role
+    // proves PostgreSQL RLS/privilege enforcement without that race.
+    // The genuine staging health gate checks the app URL separately.
+    const appDb = new Client({ connectionString: ROLE_URL });
     await appDb.connect();
     try {
-      const role = await appDb.query<{ role: string; rolsuper: boolean; rolcreaterole: boolean; rolbypassrls: boolean; relowner: string }>(
-        "SELECT current_user AS role, r.rolsuper, r.rolcreaterole, r.rolbypassrls, (SELECT relowner::regrole::text FROM pg_class WHERE relname='app_user') AS relowner FROM pg_roles r WHERE r.rolname = current_user",
+      await appDb.query('SET ROLE idepot_app');
+      const role = await appDb.query<{ role: string; rolsuper: boolean; rolcreaterole: boolean; rolbypassrls: boolean; rolcanlogin: boolean; relowner: string }>(
+        "SELECT current_user AS role, r.rolsuper, r.rolcreaterole, r.rolbypassrls, r.rolcanlogin, (SELECT relowner::regrole::text FROM pg_class WHERE relname='app_user') AS relowner FROM pg_roles r WHERE r.rolname = current_user",
       );
       expect(role.rows[0]!.role).toBe('idepot_app');
       expect(role.rows[0]!.rolsuper).toBe(false);
       expect(role.rows[0]!.rolcreaterole).toBe(false);
       expect(role.rows[0]!.rolbypassrls).toBe(false);
+      expect(role.rows[0]!.rolcanlogin).toBe(true);
       expect(role.rows[0]!.relowner).not.toBe('idepot_app');
       // Direct raw SQL without tenant context must see zero rows under RLS.
       const noTenant = await appDb.query<{ n: string }>('SELECT count(*)::text AS n FROM app_user');
       expect(Number(noTenant.rows[0]!.n)).toBe(0);
+      // Pre-login tenant resolution is restricted to these two definer
+      // functions; ordinary app SQL still cannot read the tenant table.
+      const found = await appDb.query<{ id: string; slug: string }>(
+        'SELECT id, slug FROM public.idepot_resolve_active_tenant($1::text)',
+        ['demo'],
+      );
+      expect(found.rows).toHaveLength(1);
+      expect(found.rows[0]!.slug).toBe('demo');
+      const reverse = await appDb.query<{ slug: string }>(
+        'SELECT public.idepot_resolve_tenant_slug($1::uuid) AS slug',
+        [found.rows[0]!.id],
+      );
+      expect(reverse.rows[0]!.slug).toBe('demo');
       await appDb.query('BEGIN');
       await appDb.query("SELECT set_config('app.tenant_id', $1, true)", ['00000000-0000-4000-8000-000000000000']);
       const otherTenant = await appDb.query<{ n: string }>('SELECT count(*)::text AS n FROM app_user');
