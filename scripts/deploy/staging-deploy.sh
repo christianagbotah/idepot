@@ -98,6 +98,7 @@ fi
 say "[4/11] PostgreSQL role/db (separate from every other app)"
 PG_PASSWORD_FILE="$IDEPOT_APP_ROOT/.pgpassword"
 PG_URL_FILE="$IDEPOT_APP_ROOT/.pgadminurl"
+APP_PASSWORD_FILE="$IDEPOT_APP_ROOT/.app-role-password"
 if sudo -u postgres psql -Atc "SELECT 1 FROM pg_roles WHERE rolname='$IDEPOT_PG_ROLE'" | grep -q 1; then
   say "  role $IDEPOT_PG_ROLE exists (redeploy)"
 else
@@ -121,6 +122,21 @@ else
   run_sudo "-u postgres createdb -O $IDEPOT_PG_ROLE $IDEPOT_PG_DB"
 fi
 
+# ---------------------------------------------------------------- app-role credentials
+# The HTTP application's PG_POOL MUST use idepot_app, which is neither the
+# migration-table owner nor a CREATEROLE/BYPASSRLS account. The former staging
+# deployment used the owner role for both pools and therefore bypassed RLS.
+say "[4b/11] provision separate, non-owner PostgreSQL application credential"
+if [[ -f "$APP_PASSWORD_FILE" ]]; then
+  APP_PASS_ACTUAL="$(cat "$APP_PASSWORD_FILE")"
+  [[ -n "$APP_PASS_ACTUAL" ]] || die "empty application-role password file (refusing weak default)"
+else
+  APP_PASS_ACTUAL="$(openssl rand -hex 24)"
+  doit "mkdir -p '$IDEPOT_APP_ROOT'"
+  doit_secret "write $APP_PASSWORD_FILE (independent random app password; chmod 600)" \
+    "printf '%s' '$APP_PASS_ACTUAL' > '$APP_PASSWORD_FILE' && chmod 600 '$APP_PASSWORD_FILE'"
+fi
+
 # ---------------------------------------------------------------- 5. migrations
 say "[5/11] apply migrations (idempotent, additive-only 0001..0020+; URL from chmod-600 file — never argv)"
 PG_PASS_ACTUAL="$( [[ -f "$PG_PASSWORD_FILE" ]] && cat "$PG_PASSWORD_FILE" || echo '')"
@@ -135,33 +151,44 @@ else
   fi
   umask 077
   printf '%s' "postgresql://$IDEPOT_PG_ROLE:${PG_PASS_ACTUAL}@${IDEPOT_PG_HOST}:${IDEPOT_PG_PORT}/$IDEPOT_PG_DB" > "$PG_URL_FILE" && chmod 600 "$PG_URL_FILE"
-  ( cd "$RELEASE_DIR" && node runner/node_modules/.bin/tsx migrations/run.ts --url-file "$PG_URL_FILE" ) \
+  ( cd "$RELEASE_DIR" && NODE_ENV=production IDEPOT_APP_ROLE_PASSWORD="$APP_PASS_ACTUAL" node runner/node_modules/.bin/tsx migrations/run.ts --url-file "$PG_URL_FILE" ) \
     || die "migrations failed — release left in place (NOT switched to current; nothing serving it yet)"
 fi
 
 # ---------------------------------------------------------------- 6. env files
 say "[6/11] env files (chmod 600, outside Git; generated only when absent)"
-gen_env() {
-  local ENVFILE="$1" PORT="$2" EXTRA="$3"
-  if [[ -f "$ENVFILE" ]]; then say "  $ENVFILE exists — keeping existing secrets (rotate deliberately)"; return; fi
-  local JWT PGURL
-  JWT="$(openssl rand -hex 32)"
-  PGURL="postgresql://$IDEPOT_PG_ROLE:${PG_PASS_ACTUAL:-<stored-role-password>}@${IDEPOT_PG_HOST}:${IDEPOT_PG_PORT}/$IDEPOT_PG_DB"
-  # review P0-5: contents include the DB URL + JWT — written via doit_secret;
-  # the printed label names the KEYS only, never the values.
-  doit_secret "write $ENVFILE (keys: IDEPOT_DATABASE_URL, IDEPOT_DATABASE_ADMIN_URL, IDEPOT_JWT_SECRET, PORT; values suppressed; chmod 600)" \
-    "printf 'IDEPOT_DATABASE_URL=%s\nIDEPOT_DATABASE_ADMIN_URL=%s\nIDEPOT_JWT_SECRET=%s\nPORT=%s\n%s\n' '$PGURL' '$PGURL' '$JWT' '$PORT' '$EXTRA' > '$ENVFILE' && chmod 600 '$ENVFILE'"
-}
+# Distinct, independently rotated URLs: the user-facing API PG_POOL uses the
+# NON-OWNER idepot_app role (RLS applies); the administrative pool uses the
+# staging migration role. Never give DB secrets or signing keys to the web app.
+APP_URL="postgresql://idepot_app:$APP_PASS_ACTUAL@$IDEPOT_PG_HOST:$IDEPOT_PG_PORT/$IDEPOT_PG_DB"
+ADMIN_URL="postgresql://$IDEPOT_PG_ROLE:$PG_PASS_ACTUAL@$IDEPOT_PG_HOST:$IDEPOT_PG_PORT/$IDEPOT_PG_DB"
 umask 077
-gen_env "$IDEPOT_APP_ROOT/.env.api" "$IDEPOT_API_PORT" ""
-gen_env "$IDEPOT_APP_ROOT/.env.web" "$IDEPOT_WEB_PORT" ""
-# seed env: the connection URL for the in-process app used by the seeder
-if [[ -f "$IDEPOT_APP_ROOT/.env.seed" ]]; then
-  say "  $IDEPOT_APP_ROOT/.env.seed exists — keeping (contains the seed connection URL + creds path)"
+if [[ -f "$IDEPOT_APP_ROOT/.env.api" ]]; then
+  # Fail closed when upgrading from an unsafe old env file. Owner action:
+  # rotate/reprovision rather than silently serving with a table-owner pool.
+  grep -q '^IDEPOT_DATABASE_URL=postgresql://idepot_app:' "$IDEPOT_APP_ROOT/.env.api" \
+    || die ".env.api exists but PG_POOL is not the idepot_app RLS role; refuse insecure redeploy"
+  say "  .env.api exists — preserving previously provisioned credentials"
 else
-  SEED_URL="postgresql://$IDEPOT_PG_ROLE:${PG_PASS_ACTUAL:-<stored-role-password>}@${IDEPOT_PG_HOST}:${IDEPOT_PG_PORT}/$IDEPOT_PG_DB"
-  doit_secret "write $IDEPOT_APP_ROOT/.env.seed (keys: IDEPOT_SEED_DB_URL, IDEPOT_SEED_CREDS; values suppressed; chmod 600)" \
-    "printf 'IDEPOT_SEED_DB_URL=%s\nIDEPOT_SEED_CREDS=%s\n' '$SEED_URL' '$IDEPOT_APP_ROOT/staging-credentials.txt' > '$IDEPOT_APP_ROOT/.env.seed' && chmod 600 '$IDEPOT_APP_ROOT/.env.seed'"
+  JWT="$(openssl rand -hex 32)"
+  doit_secret "write API env (RLS app URL, separate admin URL, JWT; values suppressed; chmod 600)" \
+    "printf 'IDEPOT_DATABASE_URL=%s\nIDEPOT_DATABASE_ADMIN_URL=%s\nIDEPOT_JWT_SECRET=%s\nPORT=%s\n' '$APP_URL' '$ADMIN_URL' '$JWT' '$IDEPOT_API_PORT' > '$IDEPOT_APP_ROOT/.env.api' && chmod 600 '$IDEPOT_APP_ROOT/.env.api'"
+fi
+if [[ -f "$IDEPOT_APP_ROOT/.env.web" ]]; then
+  if grep -Eq '^IDEPOT_(DATABASE|JWT_SECRET)' "$IDEPOT_APP_ROOT/.env.web"; then
+    die ".env.web contains database/signing secrets — refuse insecure redeploy; rotate after review"
+  fi
+  say "  .env.web exists — preserving non-secret web configuration"
+else
+  doit "printf 'PORT=%s\n' '$IDEPOT_WEB_PORT' > '$IDEPOT_APP_ROOT/.env.web' && chmod 600 '$IDEPOT_APP_ROOT/.env.web'"
+fi
+if [[ -f "$IDEPOT_APP_ROOT/.env.seed" ]]; then
+  grep -q '^IDEPOT_DATABASE_URL=postgresql://idepot_app:' "$IDEPOT_APP_ROOT/.env.seed" \
+    || die ".env.seed lacks least-privilege application connection; refuse insecure seed"
+  say "  .env.seed exists — preserving separate administrative and app URLs"
+else
+  doit_secret "write seed env (distinct administrative and RLS-subject URLs; values suppressed; chmod 600)" \
+    "printf 'IDEPOT_SEED_DB_URL=%s\nIDEPOT_DATABASE_ADMIN_URL=%s\nIDEPOT_DATABASE_URL=%s\nIDEPOT_SEED_CREDS=%s\n' '$ADMIN_URL' '$ADMIN_URL' '$APP_URL' '$IDEPOT_APP_ROOT/staging-credentials.txt' > '$IDEPOT_APP_ROOT/.env.seed' && chmod 600 '$IDEPOT_APP_ROOT/.env.seed'"
 fi
 
 # ---------------------------------------------------------------- 7. seed
@@ -172,7 +199,7 @@ else
   # review P0-6: the seeder lives at api/seed-staging.ts (packager layout) and
   # its env file is actually LOADED (set -a sourcing) — the old script ran
   # seed/seed-staging.ts with no env at all and continued on failure.
-  ( cd "$RELEASE_DIR" && set -a && . "$IDEPOT_APP_ROOT/.env.seed" && set +a \
+  ( cd "$RELEASE_DIR" && set -a && . "$IDEPOT_APP_ROOT/.env.api" && . "$IDEPOT_APP_ROOT/.env.seed" && set +a \
       && node runner/node_modules/.bin/tsx api/seed-staging.ts ) \
     || die "seed FAILED — release left in place (NOT switched to current; nothing serving it yet)"
 fi
