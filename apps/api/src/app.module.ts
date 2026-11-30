@@ -84,6 +84,7 @@ import { IntelligenceService } from './intelligence/intelligence.service.js';
 import { DemandForecastService } from './intelligence/forecast.service.js';
 import { ProcurementIntelligenceService } from './intelligence/procurement.service.js';
 import { FinancialIntelligenceService } from './intelligence/financial.service.js';
+import { AssistantService } from './intelligence/assistant.service.js';
 
 @Module({
   imports: [DbModule],
@@ -197,6 +198,7 @@ import { FinancialIntelligenceService } from './intelligence/financial.service.j
     DemandForecastService,
     ProcurementIntelligenceService,
     FinancialIntelligenceService,
+    AssistantService,
     // global guard chain: authentication -> authorization
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RbacGuard },

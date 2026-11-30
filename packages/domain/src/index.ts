@@ -18,3 +18,4 @@ export * from './intelligence.js';
 export * from './forecasting.js';
 export * from './procurement-intelligence.js';
 export * from './financial-intelligence.js';
+export * from './assistant.js';

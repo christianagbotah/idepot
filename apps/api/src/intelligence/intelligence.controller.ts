@@ -44,10 +44,14 @@ import { DemandForecastService } from './forecast.service.js';
 import { ProcurementIntelligenceService } from './procurement.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { FinancialIntelligenceService } from './financial.service.js';
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
+import { AssistantService } from './assistant.service.js';
 
-type Principal = { userId: string; tenantId: string; displayName: string };
+type Principal = { userId: string; tenantId: string; displayName: string; roles: string[] };
 
 function principalOf(req: Request): Principal {
+  // req.principal (set by JwtAuthGuard) already carries userId/tenantId/
+  // displayName/roles — pass it through for intent-level permission checks
   return req.principal as Principal;
 }
 
@@ -101,6 +105,15 @@ const ConvertToDraftPoSchema = z.object({
     .max(200),
 });
 
+const AssistantQuerySchema = z.object({
+  question: z.string().min(1).max(500),
+});
+
+const ExtractInvoiceSchema = z.object({
+  text: z.string().max(20000).optional(),
+  imageBase64: z.string().max(8_000_000).optional(),
+});
+
 @UseGuards(JwtAuthGuard, RbacGuard)
 @Controller('intelligence')
 export class IntelligenceController {
@@ -109,6 +122,7 @@ export class IntelligenceController {
     private readonly forecasts: DemandForecastService,
     private readonly procurement: ProcurementIntelligenceService,
     private readonly financial: FinancialIntelligenceService,
+    private readonly assistant: AssistantService,
     private readonly uow: UnitOfWork,
   ) {}
 
@@ -282,6 +296,46 @@ export class IntelligenceController {
   @RequirePermissions('intelligence:read')
   financialStockCounts(@Req() req: Request) {
     return this.financial.stockCountPriorities(principalOf(req));
+  }
+
+  /* ----------------------- Phase 7e conversational assistant ---------------- */
+
+  /** Self-describing assistant capabilities + provider + usage limits. */
+  @Get('assistant/capabilities')
+  @RequirePermissions('intelligence:read')
+  assistantCapabilities(@Req() req: Request) {
+    return this.assistant.capabilities(principalOf(req));
+  }
+
+  /**
+   * Natural-language business question. Fixed intent catalog only —
+   * user text never becomes SQL; each intent is permission-checked and
+   * usage-limited; answers are deterministic with optional AI re-phrasing.
+   */
+  @Post('assistant/query')
+  @RequirePermissions('intelligence:read')
+  async assistantQuery(@Req() req: Request, @Body() body: unknown) {
+    const dto = parseBody(AssistantQuerySchema, body);
+    return this.assistant.query(principalOf(req), dto.question);
+  }
+
+  /** Daily management briefing (deterministic, no external AI needed). */
+  @Get('assistant/briefing')
+  @RequirePermissions('intelligence:read')
+  assistantBriefing(@Req() req: Request) {
+    return this.assistant.briefing(principalOf(req));
+  }
+
+  /**
+   * OCR-assisted supplier invoice extraction → REVIEW DRAFT ONLY.
+   * Image input requires a configured provider; text parsing always works.
+   * Never posts — extraction feeds manual entry through the purchasing workflow.
+   */
+  @Post('assistant/extract-invoice')
+  @RequirePermissions('intelligence:read')
+  async assistantExtractInvoice(@Req() req: Request, @Body() body: unknown) {
+    const dto = parseBody(ExtractInvoiceSchema, body);
+    return this.assistant.extractInvoice(principalOf(req), dto);
   }
 
   /** Run rule evaluations now. Each rule gets its own transaction and
