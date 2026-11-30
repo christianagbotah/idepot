@@ -40,6 +40,8 @@ import { INTELLIGENCE_RULE_IDS, type IntelligenceRuleId } from './intelligence.s
 import { IntelligenceService } from './intelligence.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { DemandForecastService } from './forecast.service.js';
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
+import { ProcurementIntelligenceService } from './procurement.service.js';
 
 type Principal = { userId: string; tenantId: string; displayName: string };
 
@@ -72,12 +74,38 @@ const ListQuerySchema = z.object({
   offset: z.coerce.number().int().min(0).default(0),
 });
 
+/** Directive 010 P2 — conversion of an approved recommendation into a
+ *  DRAFT purchase order. Quantities and prices come from the advisory
+ *  recommendation payload (prefilled by the UI); the draft still goes
+ *  through the normal PO approval lifecycle before anything is ordered. */
+const ConvertToDraftPoSchema = z.object({
+  supplierId: z.string().uuid(),
+  warehouseId: z.string().uuid(),
+  expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+  notes: z.string().max(2000).optional(),
+  lines: z
+    .array(
+      z.object({
+        productId: z.string().uuid(),
+        /** positive decimal(18,6) string, e.g. "48.000000" */
+        orderedQuantity: z.string().regex(/^\d{1,12}(\.\d{1,6})?$/),
+        /** decimal(18,4) money string, e.g. "125.5000" */
+        unitPrice: z.string().regex(/^\d{1,14}(\.\d{1,4})?$/),
+        expectedDate: z.string().regex(/^\d{4}-\d{2}-\d{2}$/).optional(),
+        fromRecommendation: z.boolean().optional(),
+      }),
+    )
+    .min(1)
+    .max(200),
+});
+
 @UseGuards(JwtAuthGuard, RbacGuard)
 @Controller('intelligence')
 export class IntelligenceController {
   constructor(
     private readonly service: IntelligenceService,
     private readonly forecasts: DemandForecastService,
+    private readonly procurement: ProcurementIntelligenceService,
     private readonly uow: UnitOfWork,
   ) {}
 
@@ -118,6 +146,78 @@ export class IntelligenceController {
       search: search && search.trim() !== '' ? search.trim() : undefined,
       minTotalDemand: minTotalDemand ? Number(minTotalDemand) : undefined,
     });
+  }
+
+  /* ------------------- Phase 7c procurement intelligence ------------------- */
+
+  /**
+   * Supplier performance scorecards from REAL posted goods receipts:
+   * delivery reliability, lead-time distribution, fill/rejection rates
+   * and a peer-relative price score. Advisory only.
+   */
+  @Get('procurement/suppliers')
+  @RequirePermissions('intelligence:read')
+  procurementSuppliers(
+    @Req() req: Request,
+    @Query('windowDays') windowDays?: string,
+  ) {
+    const p = principalOf(req);
+    return this.procurement.supplierScores(p, {
+      windowDays: windowDays ? Number(windowDays) : undefined,
+    });
+  }
+
+  /** Observed purchase unit-cost trends per product (optionally filtered). */
+  @Get('procurement/price-trends')
+  @RequirePermissions('intelligence:read')
+  procurementPriceTrends(
+    @Req() req: Request,
+    @Query('windowDays') windowDays?: string,
+    @Query('productId') productId?: string,
+  ) {
+    const p = principalOf(req);
+    return this.procurement.priceTrends(p, {
+      windowDays: windowDays ? Number(windowDays) : undefined,
+      productId: productId && productId !== '' ? productId : undefined,
+    });
+  }
+
+  /**
+   * Intelligent purchasing recommendations: demand-forecast reorder
+   * quantities joined with supplier scorecards, urgency from stockout
+   * probability. ADVISORY — converting them is a separate, authorized,
+   * audited action.
+   */
+  @Get('procurement/recommendations')
+  @RequirePermissions('intelligence:read')
+  procurementRecommendations(
+    @Req() req: Request,
+    @Query('windowDays') windowDays?: string,
+    @Query('horizonDays') horizonDays?: string,
+    @Query('maxProducts') maxProducts?: string,
+    @Query('serviceLevel') serviceLevel?: string,
+  ) {
+    const p = principalOf(req);
+    return this.procurement.recommendations(p, {
+      windowDays: windowDays ? Number(windowDays) : undefined,
+      horizonDays: horizonDays ? Number(horizonDays) : undefined,
+      maxProducts: maxProducts ? Number(maxProducts) : undefined,
+      serviceLevel: serviceLevel ? Number(serviceLevel) : undefined,
+    });
+  }
+
+  /**
+   * Convert approved recommendations into a DRAFT purchase order through
+   * the existing controlled purchasing workflow. Requires purchasing:write
+   * (procurement/owner/admin roles), never submits or approves, and leaves
+   * an intelligence.procurement_convert audit record with provenance.
+   */
+  @Post('procurement/convert-to-draft-po')
+  @RequirePermissions('intelligence:read', 'purchasing:write')
+  async convertToDraftPo(@Req() req: Request, @Body() body: unknown) {
+    const p = principalOf(req);
+    const dto = parseBody(ConvertToDraftPoSchema, body);
+    return this.procurement.convertToDraftPo(p, dto);
   }
 
   /** Run rule evaluations now. Each rule gets its own transaction and

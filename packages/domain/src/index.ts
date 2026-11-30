@@ -16,3 +16,4 @@ export * from './statements.js';
 export * from './returns.js';
 export * from './intelligence.js';
 export * from './forecasting.js';
+export * from './procurement-intelligence.js';

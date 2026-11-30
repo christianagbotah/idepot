@@ -82,6 +82,7 @@ import { UsersService } from './admin/users.service.js';
 import { IntelligenceController } from './intelligence/intelligence.controller.js';
 import { IntelligenceService } from './intelligence/intelligence.service.js';
 import { DemandForecastService } from './intelligence/forecast.service.js';
+import { ProcurementIntelligenceService } from './intelligence/procurement.service.js';
 
 @Module({
   imports: [DbModule],
@@ -193,6 +194,7 @@ import { DemandForecastService } from './intelligence/forecast.service.js';
     // Phase 7a — rules-based intelligence
     IntelligenceService,
     DemandForecastService,
+    ProcurementIntelligenceService,
     // global guard chain: authentication -> authorization
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RbacGuard },
