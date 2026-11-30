@@ -7,7 +7,9 @@
       "@idepot/auth": ["../../packages/auth/src/index.ts"],
       "@idepot/contracts": ["../../packages/contracts/src/index.ts"],
       "@idepot/domain": ["../../packages/domain/src/index.ts"],
+      "@idepot/hardware": ["../../packages/hardware/src/index.ts"],
       "@idepot/migration": ["../../packages/migration/src/index.ts"],
+      "@idepot/print-templates": ["../../packages/print-templates/src/index.ts"],
       "@idepot/testing": ["../../packages/testing/src/index.ts"],
       "@idepot/testing/assertions": ["../../packages/testing/src/assertions.ts"]
     }

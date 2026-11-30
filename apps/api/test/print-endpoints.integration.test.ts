@@ -15,12 +15,13 @@
  */
 import { describe, it, expect, beforeAll, afterAll } from 'vitest';
 import request from 'supertest';
+import type { INestApplication } from '@nestjs/common';
 import type { ApiFixture } from './helpers.js';
 import { createApiFixture } from './helpers.js';
 
 describe('print endpoints: authoritative payloads, reprint audit, per-kind authorization', () => {
   let fx: ApiFixture;
-  let app: import('express').Express | import('@nestjs/testing').INestApplication<any>;
+  let app: INestApplication;
   let owner: Record<string, string>;
   let manager: Record<string, string>;
   let cashier: Record<string, string>;
@@ -39,19 +40,19 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
 
   beforeAll(async () => {
     fx = await createApiFixture();
-    app = fx.app.getHttpServer();
+    app = fx.app;
     owner = { Authorization: `Bearer ${fx.tenantA.users.owner!.token!}` };
     manager = { Authorization: `Bearer ${fx.tenantA.users.manager!.token!}` };
     cashier = { Authorization: `Bearer ${fx.tenantA.users.cashier!.token!}` };
 
-    whA = (await request(app).post('/api/warehouses').set(owner).send({ code: 'PR-WHA', name: 'Print WH A' })).body.id;
-    unitPc = (await request(app).post('/api/units').set(owner).send({ code: 'PCS', name: 'Pieces' })).body.id;
-    productA = (await request(app).post('/api/products').set(owner).send({ code: 'PR-A', name: 'Print Product A with an intentionally quite long descriptive name', baseUnitId: unitPc, sellingPrice: '50.00', purchasePrice: '30.00' })).body.id;
-    productB = (await request(app).post('/api/products').set(owner).send({ code: 'PR-B', name: 'Print Product B', baseUnitId: unitPc, sellingPrice: '20.00', purchasePrice: '12.00' })).body.id;
-    customerC1 = (await request(app).post('/api/customers').set(owner).send({ name: 'Print Customer One', phone: '0244000001' })).body.id;
-    supplierS1 = (await request(app).post('/api/suppliers').set(owner).send({ name: 'Print Supplier One', phone: '0201111111' })).body.id;
+    whA = (await request(app.getHttpServer()).post('/api/warehouses').set(owner).send({ code: 'PR-WHA', name: 'Print WH A' })).body.id;
+    unitPc = (await request(app.getHttpServer()).post('/api/units').set(owner).send({ code: 'PCS', name: 'Pieces' })).body.id;
+    productA = (await request(app.getHttpServer()).post('/api/products').set(owner).send({ code: 'PR-A', name: 'Print Product A with an intentionally quite long descriptive name', baseUnitId: unitPc, sellingPrice: '50.00', purchasePrice: '30.00' })).body.id;
+    productB = (await request(app.getHttpServer()).post('/api/products').set(owner).send({ code: 'PR-B', name: 'Print Product B', baseUnitId: unitPc, sellingPrice: '20.00', purchasePrice: '12.00' })).body.id;
+    customerC1 = (await request(app.getHttpServer()).post('/api/customers').set(owner).send({ name: 'Print Customer One', phone: '0244000001' })).body.id;
+    supplierS1 = (await request(app.getHttpServer()).post('/api/suppliers').set(owner).send({ name: 'Print Supplier One', phone: '0201111111' })).body.id;
 
-    const opening = await request(app).post('/api/inventory/opening-stock').set(owner).send({
+    const opening = await request(app.getHttpServer()).post('/api/inventory/opening-stock').set(owner).send({
       warehouseId: whA,
       authority: 'physical_count',
       lines: [
@@ -62,7 +63,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
     expect(opening.status).toBe(201);
 
     // real posted invoice: 3×50 + 2×20 = 190; − 10 discount = 180
-    const sale = await request(app).post('/api/sales/commit').set(manager).send({
+    const sale = await request(app.getHttpServer()).post('/api/sales/commit').set(manager).send({
       warehouseId: whA,
       customerId: customerC1,
       lines: [
@@ -78,7 +79,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
     expect((sale.body.invoice as { total: string }).total).toBe('180.0000');
 
     // real issued quotation
-    const quotation = await request(app).post('/api/quotations').set(manager).send({
+    const quotation = await request(app.getHttpServer()).post('/api/quotations').set(manager).send({
       warehouseId: whA,
       customerId: customerC1,
       validUntil: '2099-12-31',
@@ -88,7 +89,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
     quotationId = (quotation.body as { id: string }).id;
 
     // real PO (submitted)
-    const po = await request(app).post('/api/purchasing/purchase-orders').set(manager).send({
+    const po = await request(app.getHttpServer()).post('/api/purchasing/purchase-orders').set(manager).send({
       supplierId: supplierS1,
       warehouseId: whA,
       expectedDate: TODAY,
@@ -107,7 +108,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
   });
 
   it('A4 invoice payload carries the posting engine\'s exact figures', async () => {
-    const res = await request(app).get(`/api/print/invoice/${invoiceId}`).set(owner);
+    const res = await request(app.getHttpServer()).get(`/api/print/invoice/${invoiceId}`).set(owner);
     expect(res.status).toBe(200);
     const body = res.body as { kind: string; format: string; reprint: boolean; model: { subtotal: string; orderDiscount: string; total: string; lines: Array<{ lineNet: string }> } };
     expect(body.kind).toBe('invoice');
@@ -122,7 +123,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
   });
 
   it('second print of the same invoice is flagged REPRINT with audit evidence', async () => {
-    const res = await request(app).get(`/api/print/invoice/${invoiceId}`).set(owner);
+    const res = await request(app.getHttpServer()).get(`/api/print/invoice/${invoiceId}`).set(owner);
     expect(res.status).toBe(200);
     const body = res.body as { reprint: boolean; reprintEvidence: { previousPrints: number; lastPrintedBy: string | null } | null };
     expect(body.reprint).toBe(true);
@@ -131,7 +132,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
   });
 
   it('thermal receipt payload matches the same authoritative source', async () => {
-    const res = await request(app).get(`/api/print/receipt/${invoiceId}`).set(owner);
+    const res = await request(app.getHttpServer()).get(`/api/print/receipt/${invoiceId}`).set(owner);
     expect(res.status).toBe(200);
     const body = res.body as { kind: string; format: string; reprint: boolean; model: { total: string; kind: string } };
     expect(body.format).toBe('thermal');
@@ -140,7 +141,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
 
   it('quotation and proforma payloads enrich product names and keep server totals', async () => {
     for (const kind of ['quotation', 'proforma']) {
-      const res = await request(app).get(`/api/print/${kind}/${quotationId}`).set(owner);
+      const res = await request(app.getHttpServer()).get(`/api/print/${kind}/${quotationId}`).set(owner);
       expect(res.status).toBe(200);
       const body = res.body as { model: { quotation: { total: string; lines: Array<{ productId: string }> }; productNames?: Record<string, string> } };
       expect(body.model.quotation.total).toBe('200.0000'); // 4×50 server figure
@@ -149,7 +150,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
   });
 
   it('purchase order payload uses domain-computed line nets (3000 + 600 = 3600)', async () => {
-    const res = await request(app).get(`/api/print/purchase-order/${poId}`).set(owner);
+    const res = await request(app.getHttpServer()).get(`/api/print/purchase-order/${poId}`).set(owner);
     expect(res.status).toBe(200);
     const body = res.body as { model: { lineNetById: Record<string, string>; total: string } };
     const nets = Object.values(body.model.lineNetById);
@@ -158,7 +159,7 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
   });
 
   it('product label payload is a thermal model with the cedi selling price', async () => {
-    const res = await request(app).get(`/api/print/product-label/${productB}`).set(owner);
+    const res = await request(app.getHttpServer()).get(`/api/print/product-label/${productB}`).set(owner);
     expect(res.status).toBe(200);
     const body = res.body as { format: string; model: { productCode: string; price: string } };
     expect(body.format).toBe('thermal');
@@ -169,12 +170,12 @@ describe('print endpoints: authoritative payloads, reprint audit, per-kind autho
   });
 
   it('per-kind authorization: cashier (no purchasing:read) cannot print a PO', async () => {
-    const res = await request(app).get(`/api/print/purchase-order/${poId}`).set(cashier);
+    const res = await request(app.getHttpServer()).get(`/api/print/purchase-order/${poId}`).set(cashier);
     expect(res.status).toBe(403);
   });
 
   it('unknown print kinds are rejected', async () => {
-    const res = await request(app).get(`/api/print/wedding-card/${invoiceId}`).set(owner);
+    const res = await request(app.getHttpServer()).get(`/api/print/wedding-card/${invoiceId}`).set(owner);
     expect(res.status).toBe(404);
   });
 });

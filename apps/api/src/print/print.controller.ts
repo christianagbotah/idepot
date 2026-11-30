@@ -4,7 +4,9 @@ import { hasPermission } from '@idepot/auth';
 import { JwtAuthGuard } from '../auth/jwt-auth.guard.js';
 import { RbacGuard } from '../rbac/rbac.guard.js';
 import type { Principal } from '../auth/jwt-auth.guard.js';
-import { KIND_PERMISSION, PRINT_KINDS, PrintService, type PrintKind } from './print.service.js';
+import { KIND_PERMISSION, PRINT_KINDS, type PrintKind } from './print.service.js';
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
+import { PrintService } from './print.service.js';
 import { NotFoundException } from '@nestjs/common';
 
 /**
