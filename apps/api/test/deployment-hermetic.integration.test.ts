@@ -433,7 +433,8 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
       env: {
         ...process.env,
         IDEPOT_DATABASE_URL: bootDbUrl,
-        IDEPOT_DATABASE_ADMIN_URL: bootDbUrl,
+        // HTTP API must boot without an injectable privileged admin pool.
+        IDEPOT_DATABASE_ADMIN_URL: '',
         IDEPOT_JWT_SECRET: 'deployment-boot-test-secret-0123456789abcdef',
         IDEPOT_API_PORT: String(port),
         // NO IDEPOT_API_HOST and NO IDEPOT_DEPLOY_SHA: prove the defaults
