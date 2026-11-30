@@ -112,7 +112,7 @@ describe('Phase 4 posting benchmarks (full paths, nothing mocked)', () => {
           2,
         ),
       );
-      // eslint-disable-next-line no-console
+       
       console.log(`[phase4-bench] results -> ${ARTIFACT_PATH}`);
     } catch {
       // artifact writing must never fail the benchmark
@@ -145,7 +145,7 @@ describe('Phase 4 posting benchmarks (full paths, nothing mocked)', () => {
       if (i >= WARMUP) durations.push(elapsed);
     }
     results.grnPosting = statsOf(durations);
-    // eslint-disable-next-line no-console
+     
     console.log('[phase4-bench] GRN posting', results.grnPosting);
   });
 
@@ -186,7 +186,7 @@ describe('Phase 4 posting benchmarks (full paths, nothing mocked)', () => {
       if (i >= WARMUP) durations.push(elapsed);
     }
     results.supplierInvoicePosting = statsOf(durations);
-    // eslint-disable-next-line no-console
+     
     console.log('[phase4-bench] supplier invoice posting', results.supplierInvoicePosting);
   });
 
@@ -235,7 +235,7 @@ describe('Phase 4 posting benchmarks (full paths, nothing mocked)', () => {
       if (i >= WARMUP) durations.push(elapsed);
     }
     results.apPaymentPosting = statsOf(durations);
-    // eslint-disable-next-line no-console
+     
     console.log('[phase4-bench] AP payment posting', results.apPaymentPosting);
   });
 
@@ -257,7 +257,7 @@ describe('Phase 4 posting benchmarks (full paths, nothing mocked)', () => {
       if (i >= WARMUP) tbDurations.push(elapsed);
     }
     results.trialBalanceQuery = { ...statsOf(tbDurations), ...{} };
-    // eslint-disable-next-line no-console
+     
     console.log('[phase4-bench] trial balance', results.trialBalanceQuery);
 
     const agingDurations: number[] = [];
@@ -269,7 +269,7 @@ describe('Phase 4 posting benchmarks (full paths, nothing mocked)', () => {
       if (i >= WARMUP) agingDurations.push(elapsed);
     }
     results.apAgingQuery = statsOf(agingDurations);
-    // eslint-disable-next-line no-console
+     
     console.log('[phase4-bench] AP aging', results.apAgingQuery);
   });
 
