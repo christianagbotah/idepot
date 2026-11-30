@@ -475,3 +475,58 @@ a {
   .print-thermal .receipt { width: auto; border: none; }
   .print-a4 .receipt { width: auto; border: none; }
 }
+
+/* ------------------- forecast dashboard (Directive 010 P1) ------------------ */
+
+.stat-grid {
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(220px, 1fr));
+  gap: var(--idp-space-4);
+}
+.stat-card { display: flex; flex-direction: column; gap: var(--idp-space-1); }
+.stat-label {
+  font-size: var(--idp-text-sm);
+  color: var(--idp-color-text-muted);
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+}
+.stat-value { font-size: 1.5rem; font-weight: 700; color: var(--idp-color-text); }
+.stat-sub { font-size: var(--idp-text-sm); color: var(--idp-color-text-muted); }
+
+.forecast-chart { margin: 0; }
+.forecast-chart svg { width: 100%; height: auto; display: block; }
+.fc-grid { stroke: var(--idp-color-border); stroke-width: 1; stroke-dasharray: 3 3; }
+.fc-axis {
+  font-size: 10px;
+  fill: var(--idp-color-text-muted);
+  font-family: var(--idp-font-sans);
+}
+.fc-band { fill: var(--idp-color-primary); opacity: 0.14; stroke: none; }
+.fc-history { stroke: var(--idp-color-text); stroke-width: 1.8; }
+.fc-forecast { stroke: var(--idp-color-primary); stroke-width: 1.8; stroke-dasharray: 5 4; }
+.fc-today { stroke: var(--idp-color-border); stroke-width: 1; }
+.fc-legend {
+  display: flex;
+  gap: var(--idp-space-4);
+  font-size: var(--idp-text-sm);
+  color: var(--idp-color-text-muted);
+  margin-top: var(--idp-space-2);
+}
+.fc-legend span { display: inline-flex; align-items: center; gap: 6px; }
+.fc-swatch-history, .fc-swatch-forecast, .fc-swatch-band {
+  display: inline-block; width: 18px; height: 3px; border-radius: 2px;
+}
+.fc-swatch-history { background: var(--idp-color-text); }
+.fc-swatch-forecast { background: var(--idp-color-primary); }
+.fc-swatch-band { background: color-mix(in srgb, var(--idp-color-primary) 40%, transparent); height: 8px; }
+
+.row-selected { outline: 2px solid var(--idp-color-primary); outline-offset: -2px; }
+
+/* chat / assistant (Directive 010 P4) */
+.chat-thread { display: flex; flex-direction: column; gap: var(--idp-space-3); margin-top: var(--idp-space-4); }
+.chat-msg { max-width: 78%; padding: var(--idp-space-3) var(--idp-space-4); border-radius: var(--idp-radius-md); border: 1px solid var(--idp-color-border); }
+.chat-msg.user { align-self: flex-end; background: var(--idp-color-primary); color: #fff; border-color: transparent; }
+.chat-msg.assistant { align-self: flex-start; background: var(--idp-color-surface); }
+.chat-msg .chat-evidence { margin-top: var(--idp-space-2); font-size: var(--idp-text-sm); color: var(--idp-color-text-muted); }
+.chat-input-row { display: flex; gap: var(--idp-space-2); margin-top: var(--idp-space-4); }
+.chat-input-row .input { flex: 1; }

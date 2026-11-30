@@ -38,6 +38,7 @@ import { UnitOfWork } from '../db/unit-of-work.js';
 import { INTELLIGENCE_RULE_IDS, type IntelligenceRuleId } from './intelligence.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { IntelligenceService } from './intelligence.service.js';
+// eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { DemandForecastService } from './forecast.service.js';
 
 type Principal = { userId: string; tenantId: string; displayName: string };
@@ -104,6 +105,8 @@ export class IntelligenceController {
     @Query('horizonDays') horizonDays?: string,
     @Query('maxProducts') maxProducts?: string,
     @Query('serviceLevel') serviceLevel?: string,
+    @Query('search') search?: string,
+    @Query('minTotalDemand') minTotalDemand?: string,
   ) {
     const p = principalOf(req);
     return this.forecasts.forecast(p, {
@@ -112,6 +115,8 @@ export class IntelligenceController {
       horizonDays: horizonDays ? Number(horizonDays) : undefined,
       maxProducts: maxProducts ? Number(maxProducts) : undefined,
       serviceLevel: serviceLevel ? Number(serviceLevel) : undefined,
+      search: search && search.trim() !== '' ? search.trim() : undefined,
+      minTotalDemand: minTotalDemand ? Number(minTotalDemand) : undefined,
     });
   }
 

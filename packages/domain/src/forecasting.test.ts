@@ -16,10 +16,10 @@ import {
   baselineComparison,
   leadTimeDistribution,
   inventoryRecommendation,
+  orderUpToRecommendation,
   normalQuantile,
   normalCdf,
   qtyToNumber,
-  MIN_DAILY_OBSERVATIONS,
 } from './forecasting.js';
 
 describe('aggregation', () => {
@@ -210,5 +210,63 @@ describe('decimal interop', () => {
   it('qtyToNumber converts scaled strings', () => {
     expect(qtyToNumber('12.500000')).toBeCloseTo(12.5, 6);
     expect(qtyToNumber('0.000001')).toBeCloseTo(0.000001, 9);
+  });
+});
+
+describe('orderUpToRecommendation', () => {
+  it('computes order-up-to level and nets out on-hand and future supply', () => {
+    const r = orderUpToRecommendation({
+      reorderPoint: 100,
+      meanDailyDemand: 5,
+      horizonDays: 14,
+      onHand: 40,
+      openPurchaseOrderQuantity: 20,
+      stockInTransitQuantity: 5,
+    });
+    // level = 100 + 5*14 = 170; recommended = 170 - 40 - 20 - 5 = 105
+    expect(r.orderUpToLevel).toBeCloseTo(170, 6);
+    expect(r.recommendedOrderQuantity).toBe(105);
+    expect(r.onHandValue).toBeNull();
+    expect(r.recommendedOrderValue).toBeNull();
+    expect(r.explanation).toContain('order-up-to level 170');
+  });
+
+  it('never recommends a negative quantity and values capital at unit cost', () => {
+    const r = orderUpToRecommendation({
+      reorderPoint: 50,
+      meanDailyDemand: 2,
+      horizonDays: 10,
+      onHand: 500,
+      unitCost: 12.5,
+    });
+    // level = 50 + 20 = 70; on hand 500 → recommended 0
+    expect(r.recommendedOrderQuantity).toBe(0);
+    expect(r.onHandValue).toBeCloseTo(6250, 6);
+    expect(r.recommendedOrderValue).toBeCloseTo(0, 6);
+    expect(r.expectedInventoryInvestment).toBeCloseTo(6250, 6);
+  });
+
+  it('rounds the net requirement up to whole base units', () => {
+    const r = orderUpToRecommendation({
+      reorderPoint: 10,
+      meanDailyDemand: 1.3,
+      horizonDays: 7,
+      onHand: 3,
+    });
+    // level = 10 + 9.1 = 19.1 → ceil(19.1 - 3) = 17
+    expect(r.recommendedOrderQuantity).toBe(17);
+  });
+
+  it('treats unknown cost as missing capital values (no fabricated money)', () => {
+    const r = orderUpToRecommendation({
+      reorderPoint: 10,
+      meanDailyDemand: 1,
+      horizonDays: 7,
+      onHand: 5,
+      unitCost: null,
+    });
+    expect(r.recommendedOrderQuantity).toBeGreaterThan(0);
+    expect(r.onHandValue).toBeNull();
+    expect(r.expectedInventoryInvestment).toBeNull();
   });
 });

@@ -555,6 +555,68 @@ export function normalCdf(x: number): number {
   return x >= 0 ? cdf : 1 - cdf;
 }
 
+/* ----------------------- order-up-to recommendation ------------------------ */
+
+export interface OrderUpToRecommendation {
+  /** inventory level to replenish up to: reorder point + horizon demand */
+  orderUpToLevel: number;
+  /** max(0, orderUpToLevel − onHand − onOrder − inTransit), rounded up */
+  recommendedOrderQuantity: number;
+  /** capital value of the recommended quantity at unit cost (null when cost unknown) */
+  recommendedOrderValue: number | null;
+  /** capital value of stock on hand at unit cost (null when cost unknown) */
+  onHandValue: number | null;
+  /** on-hand value + recommended order value (null when cost unknown) */
+  expectedInventoryInvestment: number | null;
+  explanation: string;
+}
+
+/**
+ * Order-up-to (periodic review) quantity from an existing recommendation —
+ * explainable: level = reorderPoint + meanDailyDemand × reviewDays, then
+ * net out every future supply source (on hand, open POs, stock in transit).
+ * Pure and advisory; the caller decides whether to raise a purchase order.
+ */
+export function orderUpToRecommendation(input: {
+  reorderPoint: number;
+  meanDailyDemand: number;
+  horizonDays: number;
+  onHand: number;
+  openPurchaseOrderQuantity?: number;
+  stockInTransitQuantity?: number;
+  unitCost?: number | null;
+}): OrderUpToRecommendation {
+  const reviewDemand = Math.max(0, input.meanDailyDemand) * Math.max(1, input.horizonDays);
+  const orderUpToLevel = input.reorderPoint + reviewDemand;
+  const futureSupply =
+    (input.openPurchaseOrderQuantity ?? 0) + (input.stockInTransitQuantity ?? 0);
+  const recommendedOrderQuantity = Math.max(
+    0,
+    Math.ceil(orderUpToLevel - input.onHand - futureSupply - 1e-9),
+  );
+  const hasCost = input.unitCost != null && Number.isFinite(input.unitCost) && input.unitCost >= 0;
+  const onHandValue = hasCost ? input.onHand * (input.unitCost as number) : null;
+  const recommendedOrderValue = hasCost
+    ? recommendedOrderQuantity * (input.unitCost as number)
+    : null;
+  const expectedInventoryInvestment =
+    hasCost ? (onHandValue as number) + (recommendedOrderValue as number) : null;
+  const parts = [
+    `order-up-to level ${orderUpToLevel.toFixed(0)} = reorder point ${input.reorderPoint.toFixed(0)} + ${reviewDemand.toFixed(0)} horizon demand`,
+    `net of ${input.onHand.toFixed(0)} on hand` +
+      (futureSupply > 0 ? ` and ${futureSupply.toFixed(0)} already on order/in transit` : ''),
+    `${recommendedOrderQuantity.toFixed(0)} base units recommended`,
+  ];
+  return {
+    orderUpToLevel,
+    recommendedOrderQuantity,
+    recommendedOrderValue,
+    onHandValue,
+    expectedInventoryInvestment,
+    explanation: parts.join('; ') + '.',
+  };
+}
+
 /* -------------------------- baseline comparison ---------------------------- */
 
 /**

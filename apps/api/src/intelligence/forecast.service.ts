@@ -22,15 +22,34 @@ import {
   inventoryRecommendation,
   leadTimeDistribution,
   movingOriginBacktest,
+  orderUpToRecommendation,
   qtyToNumber,
   type BacktestResult,
   type ForecastResult,
   type InventoryRecommendation,
   type LeadTimeStats,
+  type OrderUpToRecommendation,
 } from '@idepot/domain';
 
+/** ISO date strings for the history window (oldest first) and horizon (soonest first). */
+export function forecastDateAxis(windowDays: number, horizonDays: number, today: string): {
+  historyDates: string[];
+  horizonDates: string[];
+} {
+  const end = new Date(`${today}T00:00:00Z`).getTime();
+  const historyDates: string[] = [];
+  for (let i = windowDays - 1; i >= 0; i -= 1) {
+    historyDates.push(new Date(end - i * 86_400_000).toISOString().slice(0, 10));
+  }
+  const horizonDates: string[] = [];
+  for (let i = 1; i <= horizonDays; i += 1) {
+    horizonDates.push(new Date(end + i * 86_400_000).toISOString().slice(0, 10));
+  }
+  return { historyDates, horizonDates };
+}
+
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
-import { UnitOfWork, type UowContext } from '../db/unit-of-work.js';
+import { UnitOfWork } from '../db/unit-of-work.js';
 
 export interface ForecastPrincipal {
   tenantId: string;
@@ -44,10 +63,18 @@ export interface DemandForecastItem {
   productName: string;
   warehouseId: string | null;
   onHandBase: number;
+  /** current purchase cost per base unit (null when the product has no recorded cost) */
+  unitCost: number | null;
+  /** daily demand over the history window (zero-filled, oldest first) — REAL posted invoice data */
+  history: number[];
+  /** observed supplier lead-time distribution for this product */
+  leadTime: LeadTimeStats;
   forecast: ForecastResult;
   backtest: BacktestResult;
   baselines: Array<{ baseline: string; mae: number; wape: number }>;
   recommendation: InventoryRecommendation | { status: 'insufficient'; reason: string };
+  /** order-up-to quantity + inventory capital value (null values when cost unknown) */
+  orderUpTo: OrderUpToRecommendation | { status: 'insufficient'; reason: string };
 }
 
 export interface DemandForecastReport {
@@ -58,6 +85,18 @@ export interface DemandForecastReport {
   generatedAt: string;
   generatedBy: string;
   productsConsidered: number;
+  /** shared x-axis: history window dates (oldest first) */
+  historyDates: string[];
+  /** shared x-axis: horizon dates (soonest first) */
+  horizonDates: string[];
+  /** capital summary across items with a known unit cost */
+  investment: {
+    onHandValue: number;
+    recommendedOrderValue: number;
+    expectedInventoryInvestment: number;
+    productsWithCost: number;
+    productsWithoutCost: number;
+  };
   items: DemandForecastItem[];
   /** ai_model_run id of this advisory scan (telemetry only) */
   runId: string | null;
@@ -71,7 +110,17 @@ export class DemandForecastService {
 
   async forecast(
     principal: ForecastPrincipal,
-    opts: { warehouseId?: string; windowDays?: number; horizonDays?: number; maxProducts?: number; serviceLevel?: number } = {},
+    opts: {
+      warehouseId?: string;
+      windowDays?: number;
+      horizonDays?: number;
+      maxProducts?: number;
+      serviceLevel?: number;
+      /** case-insensitive substring match on product code or name */
+      search?: string;
+      /** keep only products whose window demand totals at least this many base units */
+      minTotalDemand?: number;
+    } = {},
   ): Promise<DemandForecastReport> {
     const windowDays = Math.min(Math.max(opts.windowDays ?? 90, 30), 365);
     const horizonDays = Math.min(Math.max(opts.horizonDays ?? 14, 1), 60);
@@ -135,9 +184,12 @@ export class DemandForecastService {
            FROM po_ga`,
       );
 
-      // product identity
-      const productRows = await ctx.query<{ id: string; code: string; name: string }>(
-        `SELECT id, code, name FROM product ORDER BY code`,
+      // product identity (+ current purchase cost for inventory investment)
+      const productRows = await ctx.query<{ id: string; code: string; name: string; purchase_price: string | null }>(
+        `SELECT id, code, name, purchase_price FROM product
+          WHERE ($1::text IS NULL OR code ILIKE '%' || $1::text || '%' OR name ILIKE '%' || $1::text || '%')
+          ORDER BY code`,
+        [opts.search && opts.search.trim() !== '' ? opts.search.trim() : null],
       );
       const productById = new Map(productRows.rows.map((r) => [r.id, r]));
 
@@ -148,7 +200,9 @@ export class DemandForecastService {
         list.push({ date: r.d, quantity: qtyToNumber(r.qty) });
         byProduct.set(r.product_id, list);
       }
+      const minTotal = opts.minTotalDemand && opts.minTotalDemand > 0 ? opts.minTotalDemand : 0;
       const ranked = [...byProduct.entries()]
+        .filter(([, pts]) => pts.reduce((s, p) => s + p.quantity, 0) >= minTotal)
         .sort((a, b) => b[1].reduce((s, p) => s + p.quantity, 0) - a[1].reduce((s, p) => s + p.quantity, 0))
         .slice(0, maxProducts);
 
@@ -164,9 +218,16 @@ export class DemandForecastService {
       }
 
       const items: DemandForecastItem[] = [];
+      let invOnHand = 0;
+      let invOrder = 0;
+      let productsWithCost = 0;
+      let productsWithoutCost = 0;
       for (const [productId, points] of ranked) {
         const p = productById.get(productId);
         if (!p) continue;
+        const unitCost = p.purchase_price != null ? Number(p.purchase_price) : null;
+        if (unitCost != null && Number.isFinite(unitCost)) productsWithCost += 1;
+        else productsWithoutCost += 1;
         const daily = aggregateDaily(points, today, windowDays);
         const forecast = forecastDemand(daily, { horizonDays });
         const backtest = movingOriginBacktest(daily, { testDays: 7, folds: 3 });
@@ -181,16 +242,50 @@ export class DemandForecastService {
           openPurchaseOrderQuantity: onOrder.get(productId) ?? 0,
           stockInTransitQuantity: transit.get(productId) ?? 0,
         });
+        if (!('reorderPoint' in recommendation)) {
+          // insufficient data — say so instead of fabricating numbers
+          items.push({
+            productId,
+            productCode: p.code,
+            productName: p.name,
+            warehouseId,
+            onHandBase: onHand.get(productId) ?? 0,
+            unitCost,
+            history: daily,
+            leadTime: lt,
+            forecast,
+            backtest,
+            baselines,
+            recommendation,
+            orderUpTo: recommendation,
+          });
+          continue;
+        }
+        const orderUpTo = orderUpToRecommendation({
+          reorderPoint: recommendation.reorderPoint,
+          meanDailyDemand: forecast.meanDailyDemand,
+          horizonDays,
+          onHand: onHand.get(productId) ?? 0,
+          openPurchaseOrderQuantity: onOrder.get(productId) ?? 0,
+          stockInTransitQuantity: transit.get(productId) ?? 0,
+          unitCost,
+        });
+        invOnHand += orderUpTo.onHandValue ?? 0;
+        invOrder += orderUpTo.recommendedOrderValue ?? 0;
         items.push({
           productId,
           productCode: p.code,
           productName: p.name,
           warehouseId,
           onHandBase: onHand.get(productId) ?? 0,
+          unitCost,
+          history: daily,
+          leadTime: lt,
           forecast,
           backtest,
           baselines,
           recommendation,
+          orderUpTo,
         });
       }
 
@@ -228,6 +323,14 @@ export class DemandForecastService {
         generatedAt: new Date().toISOString(),
         generatedBy: principal.displayName,
         productsConsidered: ranked.length,
+        ...forecastDateAxis(windowDays, horizonDays, today),
+        investment: {
+          onHandValue: invOnHand,
+          recommendedOrderValue: invOrder,
+          expectedInventoryInvestment: invOnHand + invOrder,
+          productsWithCost,
+          productsWithoutCost,
+        },
         items,
         runId,
       };
