@@ -7,6 +7,22 @@ tracks EXECUTION state, not intent.
 
 ---
 
+## Owner-side execution checkpoint (2026-11-30, Round 009 — Directive 009)
+
+| Workstream | Verified position | Release gate |
+|---|---|---|
+| Source preservation (P0) | ALL round-008 work exported as verified Git bundles + per-workstream incrementals + source ZIPs + commit manifest + SHA-256SUMS in `download/idepot-preservation-20261130/` (`git bundle verify` + clean-restore test passed; log included). GitHub push authentication still unavailable — owner confirmed the commits are not on GitHub | preserved |
+| Test inventory (P1) | NO regression: baseline `9f46d92` re-run = **433/433** integration (32 files) on fresh PG 18.4; round-008 tip = **447/447** (+14 pg-role-isolation). "402" was the PR #19 CI count (146/402) carried into the report. Full per-file + per-case diff in `docs/testing/test-inventory-round009.md` | resolved |
+| PostgreSQL security (P2) | tenant-context matrix suite (absent/empty/valid/invalid/mismatched + rollback + pool reuse + NULLIF invariant) 8/8; combined Phase 6+7a migration ordering 2/2 (from-zero + 0030-already-applied upgrade); **0023 fixed to NULLIF form on the AI branch (`5175009`) before any authoritative apply**; role-isolation suite 14/14 incl. compiled-bundle credential scan. Evidence: `docs/security/round009-pg-verification.md`. PG16 stays CI-gated (embedded PG16 job) once pushes resume | owner review |
+| Document printing (P3) | 11 kinds served from authoritative services (`GET /print/:kind/:id`), per-kind domain permissions, reprint audit evidence (document.print/reprint in audit_event), configurable branding (tenant_setting `print.branding`), a4Page multi-page/long-name CSS, generic print view + 8 screens wired. print-endpoints e2e 8/8 on REAL posted documents (financial consistency asserted) | owner review |
+| Phase 7b forecasting (P4) | Pure engine (`packages/domain/forecasting.ts`): SES / Croston-SBA / seasonal, empirical intervals, rolling-origin backtests (no leakage), MAE/WAPE/bias/coverage, baseline benchmarks, lead-time distributions, SS/ROP/EOQ, stockout/overstock probabilities, structured insufficient-data refusals. Advisory endpoint `GET /intelligence/demand-forecast` (intelligence:read) with ai_model_run telemetry; 16 engine tests + 3/3 e2e on real posted demand | owner review |
+| Native apps (P5) | Desktop: `escpos_tcp_print`/`drawer_kick` Tauri commands (raw TCP transport; rendering stays in @idepot/hardware; drawer auth in the guarded adapter) + `bootHardwareBridge`. Mobile: buildable Expo managed workflow (app.json + expo ~52.0.0 pinned to expo-sqlite ^14 / RN 0.76.5). CI: unsigned Windows/macOS/Android/iOS artifact workflows with checksums; signing activates only with owner-configured secrets — blockers separated from engineering in the workflow headers | platform runners |
+| Migration conflict | 0022 collision resolved by Phase 7a renumbering (0023-0025) + combined-ordering suite proves both apply orders; no applied-migration checksum touched | owner review |
+
+**Next unblocked tasks:** owner review of the three workstream branches (ws1 → main; ws2 stacked on ws1; ws3 → phase-7/ai-intelligence); restore GitHub push/CI to run the PG16 embedded gate on migration 0030; owner signing credentials to convert the unsigned CI artifacts into signed installers; staging VPS capacity gates unchanged (owner-gated).
+
+---
+
 ## Owner-side execution checkpoint (2026-11-30, Round 008)
 
 | Workstream | Verified position | Release gate |
