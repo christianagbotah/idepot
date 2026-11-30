@@ -1,0 +1,20 @@
+{
+  "expo": {
+    "name": "iDepot Field",
+    "slug": "idepot-mobile",
+    "version": "0.1.0",
+    "scheme": "idepot",
+    "platforms": ["android", "ios"],
+    "android": {
+      "package": "com.lightworldtech.idepot",
+      "versionCode": 1
+    },
+    "ios": {
+      "bundleIdentifier": "com.lightworldtech.idepot"
+    },
+    "plugins": ["expo-sqlite"],
+    "extra": {
+      "note": "apiBaseUrl and tenantSlug are NEVER baked into the bundle — they come from the device pairing flow / MDM settings (see App.tsx)."
+    }
+  }
+}

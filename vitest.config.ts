@@ -17,6 +17,10 @@ export default defineConfig({
       '@idepot/auth': srcAlias('auth'),
       '@idepot/contracts': srcAlias('contracts'),
       '@idepot/migration': srcAlias('migration'),
+      '@idepot/offline': srcAlias('offline'),
+      '@idepot/hardware': srcAlias('hardware'),
+      '@idepot/print-templates': srcAlias('print-templates'),
+      '@idepot/ui': srcAlias('ui'),
     },
   },
   test: {

@@ -31,3 +31,17 @@ src/offline/expo-sqlite-storage  OfflineStorage adapter over expo-sqlite
 Per the Phase 6 handoff: builds are verified where runners exist; platform
 limitations are stated rather than papered over. **No Android APK or iOS
 build is claimed by this repository until CI evidence exists.**
+
+## Directive 009 round (2026-11-30): buildable managed workflow
+
+- `app.json` (expo config: package/bundle identifiers, expo-sqlite
+  plugin) + pinned `expo ~52.0.0` matching `expo-sqlite ^14` and
+  `react-native 0.76.5` — `expo prebuild` and the Gradle build are now
+  genuinely runnable.
+- `.github/workflows/mobile.yml`: unsigned Android release APK (Gradle
+  on ubuntu-latest) and unsigned iOS xcarchive (xcodebuild with
+  CODE_SIGNING_ALLOWED=NO on macos-latest). Store signing activates
+  automatically when the owner configures the documented secrets
+  (Play App Signing keystore / Apple Distribution + provisioning).
+  Until then: unsigned artifacts with SHA-256 checksums, release notes
+  must say so.
