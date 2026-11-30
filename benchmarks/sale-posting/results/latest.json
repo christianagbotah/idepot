@@ -1,8 +1,8 @@
 {
   "benchmark": "sale-posting (full synchronous path)",
-  "generatedAt": "2026-11-12T22:33:46.006Z",
+  "generatedAt": "2026-11-30T05:10:00.092Z",
   "environment": {
-    "node": "v24.22.2",
+    "node": "v24.22.3",
     "platform": "linux x64",
     "cpu": "2× Intel(R) Xeon(R) Processor",
     "totalMemoryMb": 4042,
@@ -15,33 +15,33 @@
       "description": "2 lines, exclusive+inclusive tax, cash over-tender with change",
       "samples": 50,
       "warmup": 8,
-      "min": 13.509686999999758,
-      "p50": 15.31241399999999,
-      "p95": 33.56999399999995,
-      "max": 35.265362000000096,
-      "mean": 18.55,
+      "min": 13.062410999999884,
+      "p50": 14.574681999999939,
+      "p95": 35.443942000000334,
+      "max": 83.54610000000002,
+      "mean": 19.51,
       "unit": "ms"
     },
     "creditSale": {
       "description": "customer sale: deposit credit 20 + cash 20, remainder in AR",
       "samples": 50,
       "warmup": 8,
-      "min": 13.214003999999477,
-      "p50": 14.610491999999795,
-      "p95": 30.795434999999998,
-      "max": 35.03397700000005,
-      "mean": 17.41,
+      "min": 13.118543999999929,
+      "p50": 14.433745000000272,
+      "p95": 32.928131000000576,
+      "max": 37.100476999999955,
+      "mean": 18.06,
       "unit": "ms"
     }
   },
   "gate": "p50 < 1000ms per scenario (Phase 3: a normal local sale commit below 1 second)",
   "p50ms": {
-    "cashSale": 15.31241399999999,
-    "creditSale": 14.610491999999795
+    "cashSale": 14.574681999999939,
+    "creditSale": 14.433745000000272
   },
   "p95ms": {
-    "cashSale": 33.56999399999995,
-    "creditSale": 30.795434999999998
+    "cashSale": 35.443942000000334,
+    "creditSale": 32.928131000000576
   },
   "sampleSize": {
     "cashSale": 50,
