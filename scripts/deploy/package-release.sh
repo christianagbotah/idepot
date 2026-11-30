@@ -86,7 +86,12 @@ NON_BUILD_DIRTY="$(git status --porcelain -- . \
   ':(exclude)benchmarks/phase4-posting/results/latest.json' \
   ':(exclude)benchmarks/sale-posting/results/latest.json' \
   ':(exclude)benchmarks/offline-chaos/results/latest.json')"
-[[ -z "$NON_BUILD_DIRTY" ]] || die "working tree has non-benchmark modifications — commit or stash before packaging"
+if [[ -n "$NON_BUILD_DIRTY" ]]; then
+  # Print ONLY modified path names (never contents or secrets). This makes
+  # CI-generated output regressions diagnosable while keeping the gate strict.
+  printf '[FAIL] non-benchmark modified paths:\n%s\n' "$NON_BUILD_DIRTY" >&2
+  die "working tree has non-benchmark modifications — commit or stash before packaging"
+fi
 [[ "$(git rev-parse HEAD)" == "$FULL_SHA" ]] || die "HEAD is not $FULL_SHA — checkout the exact SHA first (git checkout $FULL_SHA)"
 
 # ---------------------------------------------------------------- 2. install
