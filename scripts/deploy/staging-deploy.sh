@@ -168,11 +168,14 @@ if [[ -f "$IDEPOT_APP_ROOT/.env.api" ]]; then
   # rotate/reprovision rather than silently serving with a table-owner pool.
   grep -q '^IDEPOT_DATABASE_URL=postgresql://idepot_app:' "$IDEPOT_APP_ROOT/.env.api" \
     || die ".env.api exists but PG_POOL is not the idepot_app RLS role; refuse insecure redeploy"
+  if grep -q '^IDEPOT_DATABASE_ADMIN_URL=' "$IDEPOT_APP_ROOT/.env.api"; then
+    die ".env.api contains a privileged database URL; refuse insecure redeploy"
+  fi
   say "  .env.api exists — preserving previously provisioned credentials"
 else
   JWT="$(openssl rand -hex 32)"
-  doit_secret "write API env (RLS app URL, separate admin URL, JWT; values suppressed; chmod 600)" \
-    "printf 'IDEPOT_DATABASE_URL=%s\nIDEPOT_DATABASE_ADMIN_URL=%s\nIDEPOT_JWT_SECRET=%s\nPORT=%s\n' '$APP_URL' '$ADMIN_URL' '$JWT' '$IDEPOT_API_PORT' > '$IDEPOT_APP_ROOT/.env.api' && chmod 600 '$IDEPOT_APP_ROOT/.env.api'"
+  doit_secret "write API env (RLS-subject app URL and JWT only; values suppressed; chmod 600)" \
+    "printf 'IDEPOT_DATABASE_URL=%s\nIDEPOT_JWT_SECRET=%s\nPORT=%s\n' '$APP_URL' '$JWT' '$IDEPOT_API_PORT' > '$IDEPOT_APP_ROOT/.env.api' && chmod 600 '$IDEPOT_APP_ROOT/.env.api'"
 fi
 if [[ -f "$IDEPOT_APP_ROOT/.env.web" ]]; then
   if grep -Eq '^IDEPOT_(DATABASE|JWT_SECRET)' "$IDEPOT_APP_ROOT/.env.web"; then
