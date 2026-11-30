@@ -114,15 +114,15 @@ ALTER TABLE ai_feedback ENABLE ROW LEVEL SECURITY;
 
 DROP POLICY IF EXISTS tenant_isolation ON ai_model_run;
 CREATE POLICY tenant_isolation ON ai_model_run
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid);
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 DROP POLICY IF EXISTS tenant_isolation ON ai_alert;
 CREATE POLICY tenant_isolation ON ai_alert
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid);
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 DROP POLICY IF EXISTS tenant_isolation ON ai_feedback;
 CREATE POLICY tenant_isolation ON ai_feedback
-  USING (tenant_id = current_setting('app.tenant_id', true)::uuid);
+  USING (tenant_id = NULLIF(current_setting('app.tenant_id', true), '')::uuid);
 
 GRANT SELECT, INSERT, UPDATE ON ai_model_run TO idepot_app;
 GRANT SELECT, INSERT, UPDATE ON ai_alert TO idepot_app;
