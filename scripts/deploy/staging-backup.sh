@@ -13,6 +13,7 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "$DIR/lib.sh"
+lib_parse_args "$@"
 
 STAMP="$(date -u +%Y%m%dT%H%M%SZ)"
 CURRENT_TARGET="$(readlink "$IDEPOT_CURRENT_LINK" 2>/dev/null || true)"
@@ -45,4 +46,4 @@ if [[ -n "$OLD" ]]; then
 else
   ok "retention: nothing beyond $IDEPOT_BACKUPS_KEEP"
 fi
-ok "backup complete (dry-run: $([[ $DRY_RUN -eq 1 ]] && echo yes || echo no))"
+ok "BACKUP $STAMP (dry-run: $([[ $DRY_RUN -eq 1 ]] && echo yes || echo no)) complete"

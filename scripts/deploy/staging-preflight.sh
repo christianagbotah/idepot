@@ -11,6 +11,8 @@ set -euo pipefail
 DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "$DIR/lib.sh"
+lib_parse_args "$@"
+[[ ${#LIB_ARGS[@]} -eq 0 ]] || { usage_banner >&2; die "preflight takes no positional arguments (read-only gate)"; }
 
 say "iDepot staging preflight (read-only) — $(date -u +%Y-%m-%dT%H:%M:%SZ)"
 FAILS=0
@@ -74,10 +76,25 @@ done
 # ------------------------------------------------------------------- stack
 say ""
 say "== runtime stack =="
+# review 5901466828 P0-3: package.json engines requires node >=22 — the old
+# gate accepted >=20, which npm itself would reject at install time.
 NODE_MAJOR="$(node --version 2>/dev/null | sed 's/v\([0-9]*\).*/\1/' || echo 0)"
-say "  node: $(node --version 2>/dev/null || echo MISSING) (need LTS >= 20)"
-(( NODE_MAJOR >= 20 )) || { warn "node too old/missing"; FAILS=$((FAILS+1)); }
+NODE_NEED=22
+say "  node: $(node --version 2>/dev/null || echo MISSING) (need >= ${NODE_NEED} — matches package.json engines)"
+(( NODE_MAJOR >= NODE_NEED )) || { warn "node too old/missing (need >= ${NODE_NEED}, package.json engines requires it)"; FAILS=$((FAILS+1)); }
 command -v pm2 >/dev/null && ok "pm2 $(pm2 --version)" || { warn "pm2 missing"; FAILS=$((FAILS+1)); }
+# pm2 >= 5.2 is REQUIRED: the ecosystem config relies on PM2's `dotenv`
+# property to load the chmod-600 env files (external env-file support landed
+# in 5.2.0) — a lower pm2 would silently skip them.
+if command -v pm2 >/dev/null 2>&1; then
+  read -r PM2_MAJ PM2_MIN _ < <(pm2 --version 2>/dev/null | awk -F'[. ]' '{print $1, $2, $3}')
+  if (( PM2_MAJ > IDEPOT_MIN_PM2_MAJOR )) || { (( PM2_MAJ == IDEPOT_MIN_PM2_MAJOR )) && (( PM2_MIN >= IDEPOT_MIN_PM2_MINOR )); }; then
+    ok "pm2 ${PM2_MAJ}.${PM2_MIN} >= ${IDEPOT_MIN_PM2_MAJOR}.${IDEPOT_MIN_PM2_MINOR} (dotenv env-file support present)"
+  else
+    warn "pm2 too old: ${PM2_MAJ}.${PM2_MIN} < ${IDEPOT_MIN_PM2_MAJOR}.${IDEPOT_MIN_PM2_MINOR} — the ecosystem config's dotenv env files would be SILENTLY SKIPPED"
+    FAILS=$((FAILS+1))
+  fi
+fi
 command -v psql >/dev/null && ok "psql $(psql --version | head -1)" || { warn "psql missing (PostgreSQL client)"; FAILS=$((FAILS+1)); }
 sudo -u postgres psql -Atc "SELECT 1" >/dev/null 2>&1 && ok "PostgreSQL server reachable via sudo -u postgres" \
   || { warn "cannot reach PostgreSQL as postgres via sudo"; FAILS=$((FAILS+1)); }

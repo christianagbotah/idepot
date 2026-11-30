@@ -1,0 +1,74 @@
+# iDepot Next Generation — Execution Backlog & Persistent Checkpoint
+
+Living document. Every entry carries status, evidence and the gate that owns it.
+Updated at each execution round; superseded entries move to the history log at
+the bottom. The authoritative phase plan remains `docs/ROADMAP.md`; this file
+tracks EXECUTION state, not intent.
+
+---
+
+## Execution checkpoint (2026-11-30, Round 007)
+
+| Item | State |
+|---|---|
+| HEAD under work | `phase-6/deploy-fixes` (from `phase-6/desktop-mobile-hardware` @ `8dd0c83`) |
+| Review 5901466828 (PR #14) | **P0-1..P0-6 + P1 all corrected** at the current head; 13-test hermetic deployment suite added |
+| Verification at HEAD | lint 0 errors · typecheck clean · build · **184 unit + 433 integration (32 files)** · migrations 0001–0021 from zero + idempotent rerun · migration smoke PASS 28/28 tables 0 checksum mismatches · schema parity 66/66 0 drift · gitleaks clean · npm audit within policy |
+| PostgreSQL 18 compatibility | **433/433 integration on real PostgreSQL 18.6 GA** (apt-extracted binaries, external-server mode) + 21/21 migrations from zero; every standard run also passes on the embedded PostgreSQL 18.4 line |
+| Staging release archive | Built + tested by the hermetic suite (packager → extract → migrations → seeder → API boot → web boot) |
+| PR #17 (financial follow-up, `f031cd37`) | Open on `main`, mergeable; CI `action_required` — awaiting maintainer approval of the fork-contributor workflow run (GitHub-side gate, not fixable from here) |
+| PR #14 | Owner PR; corrections delivered on a fork branch → PR targeting `phase-6/desktop-mobile-hardware`; awaiting owner merge decision |
+
+## Now (owner-gated / CI-gated)
+
+| # | Item | Gate |
+|---|---|---|
+| N1 | Approve CI workflow runs for PR #17 and the Phase 6 correction PR (fork contributions show `action_required` until a maintainer clicks approve) | maintainer, one click each |
+| N2 | VPS staging execution: capacity gate still failing (33G free / 90% disk, swap exhausted, no staging DNS — 2026-11-14 inspection). Owner must free ≥20G, fix swap, create the `idepot-staging.lightworldtech.com` A record | owner + DNS control |
+| N3 | Real-client migration rehearsal (issue #9): NO authorized sanitized full-data backup yet; accountant sign-off contract defined in `docs/migration/migration-reconciliation-strategy.md` | owner + accountant |
+| N4 | VPS PostgreSQL is 18.1 (Nov 2024). Verified compatible; **recommend upgrading to the current 18.x minor** (security + stability fixes since 18.1) | owner, scheduled maintenance |
+| N5 | Merge decisions: PR #15 (Phase 7a) and the Phase 6 branch after CI green | owner |
+
+## Next (unblocked engineering)
+
+| # | Item | Status |
+|---|---|---|
+| X1 | Phase 6 desktop/mobile/hardware workstreams (Tauri 2, React Native, offline SQLite, device pairing, barcode/printer/cash-drawer, print templates) — continue on the Phase 6 branch AFTER the deploy corrections merge | branch exists; native builds blocked on platform toolchains (see H1) |
+| X2 | Automated E2E UAT workflows (`scripts/deploy/uat-smoke.ts` V2–V6) against a live staging instance | runnable only after N2 |
+| X3 | Extend the hermetic deployment suite with a redeploy/zero-downtime flip scenario using a second real archive | design ready (needs two packaged SHAs) |
+| X4 | Legacy MySQL→PG migration coverage: 10-area matrix documented below; expand synthetic fixtures for the 14 unmapped legacy tables (schema-only, low priority) | ongoing |
+
+## Migration tooling coverage matrix (issue #9 — synthetic fixtures only until N3)
+
+All migration jobs are idempotent, checksum-verified, resumable and
+correction-aware (`docs/migration/migration-reconciliation-strategy.md`:
+never silent repair, never copy known-bad figures, evidence-based
+reconstruction, sign-off blocks go/no-go).
+
+| Area | Legacy tables | PG target | Evidence |
+|---|---|---|---|
+| 1. Users, roles, branches, warehouses | `users`, `roles`, `branches`, `warehouses` | `app_user`, `role`, `branch`, `warehouse` | migration smoke 28/28 staged, checksum OK; `legacy_id_map` |
+| 2. Products, categories, units, price lists | `items`, `categories`, `units`, `price_lists`, `price_list_items` | `product`, `category`, `unit`, `price_list`, `price_list_item` | smoke + quarantine (duplicate_barcode evidence) |
+| 3. Customers and suppliers | `customers`, `suppliers` | `party` + roles | smoke; `migration/quarantine` |
+| 4. Stock quantities, movements, opening balances | `opening_stock_count`, `stock`, `stock_movements` | `stock_item`, `stock_movement`, `opening_balance` | smoke; RLS + append-only guards integration tests |
+| 5. Sales orders, quotations, invoices, waybills | `sales_orders`, `quotations`, `invoices`, `waybills` + items | `sales_order`, `quotation`, `invoice`, `document_item`, waybill documents | smoke; `legacy_id_map` preserves legacy document identifiers |
+| 6. Receipts, payments, allocations, deposits | `receipts`, `payments`, `allocations`, `deposits` | `sale_payment`, `payment_allocation`, `deposit` | smoke; posting-coordinator integration tests |
+| 7. Purchasing, GRNs, supplier liabilities | `purchasing`, `goods_received`, `accounts_payable` | `purchase_order`, `goods_receipt`, `ap_invoice` | smoke; purchasing-flows integration tests |
+| 8. Chart of accounts, opening balances, journal evidence | `accounts`, `account_type`, `general_journal`, `opening_balances` | `account`, `journal_entry`, `journal_line` | smoke; GL reconciliation controls |
+| 9. Returns, refunds, store credits | `sales_returns`, `sales_return_items`, `refund_transactions`, `store_credits`, `returns_audit_trail` | `return_order`, `credit_note`, `refund`, `store_credit` | smoke (dead legacy tables at 0 rows staged honestly); returns suites |
+| 10. Historical references, auditability, legacy identifiers | all rows carry `legacy_id` + run registry | `legacy_id_map`, `audit_event`, `schema_migration` checksums | every smoke artifact: runId, sourceFingerprint, per-table counts, reconciliation records (16), quarantine (9) |
+
+Never-synthesis proof: the poisoned-dump fixture test asserts the pipeline
+quarantines instead of inventing rows (`legacyStoreCreditsFound` semantics).
+
+## Honest platform limitations (Phase 6 native apps)
+
+| # | Limit | Why | Path |
+|---|---|---|---|
+| H1 | Windows/macOS desktop builds and iOS/Android app packages are NOT produced in this environment | The build sandbox is Linux without Windows SDK, macOS notarization, or the Android/iOS toolchains; a source scaffold alone does not qualify as a native app (per the directive) and will not be claimed as one | Owner runs the Tauri/RN builds from the committed configs on a machine with the toolchains; the shared engine packages (`packages/offline-engine`, `packages/hardware`, `packages/print-templates`) are fully unit/integration tested here |
+
+## History
+
+- 2026-11-30 Round 007: review 5901466828 corrections P0-1..P0-6 + P1; 13-test hermetic deployment suite (420→433 integration); staging role CREATEROLE; monorepo standalone web path; pg workspace-dep closure in the packager; external-server test mode uses the app role (PG 18 GA verification enabler); PG 18.6 GA full-suite PASS; runbook rewritten to the corrected flow.
+- 2026-11-14 Phase 6 PR #14 review round: six deployment-blocking defects recorded by the owner (review 5901466828).
+- 2026-11-12 Phase 5 merged into main (squash 776d2eb); Phase 6 gate docs (0c7d665).
