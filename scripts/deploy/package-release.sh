@@ -78,7 +78,15 @@ if [[ $EXECUTE -ne 1 ]]; then
 fi
 
 # ---------------------------------------------------------------- 1. clean tree
-[[ -z "$(git status --porcelain)" ]] || die "working tree not clean — commit or stash first (reproducible releases only)"
+# Benchmark integration tests rewrite these tracked evidence JSON snapshots.
+# They are NOT part of the runtime release artifact. Exclude only these
+# precise generated files; any other tracked/untracked change fails closed.
+# In particular, never ignore changes in app, migration or deploy source.
+NON_BUILD_DIRTY="$(git status --porcelain -- . \
+  ':(exclude)benchmarks/phase4-posting/results/latest.json' \
+  ':(exclude)benchmarks/sale-posting/results/latest.json' \
+  ':(exclude)benchmarks/offline-chaos/results/latest.json')"
+[[ -z "$NON_BUILD_DIRTY" ]] || die "working tree has non-benchmark modifications — commit or stash before packaging"
 [[ "$(git rev-parse HEAD)" == "$FULL_SHA" ]] || die "HEAD is not $FULL_SHA — checkout the exact SHA first (git checkout $FULL_SHA)"
 
 # ---------------------------------------------------------------- 2. install
