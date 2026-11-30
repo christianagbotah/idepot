@@ -99,8 +99,8 @@ Scans are explicit (`intelligence:manage`). There is deliberately no in-process 
 
 ## Defect found and fixed en route (0023)
 
-The Phase 7a integration suite exposed a latent Phase 5 defect: the `trg_kpi_target_overlap_guard` and `trg_tenant_setting_overlap_guard` BEFORE-triggers ended in `RETURN NULL`, which in PostgreSQL **silently skips the operation** — every `kpi_target` and `tenant_setting` INSERT/UPDATE since migration 0019 was a no-op (the settings API returned 500 on its post-insert read-back; no prior test exercised either write path). Migration `0023_phase7a_settings_trigger_fix.sql` replaces both functions with the identical guard logic and `RETURN NEW`. No data repair is needed: no rows were ever written.
+The Phase 7a integration suite exposed a latent Phase 5 defect: the `trg_kpi_target_overlap_guard` and `trg_tenant_setting_overlap_guard` BEFORE-triggers ended in `RETURN NULL`, which in PostgreSQL **silently skips the operation** — every `kpi_target` and `tenant_setting` INSERT/UPDATE since migration 0019 was a no-op (the settings API returned 500 on its post-insert read-back; no prior test exercised either write path). Migration `0024_phase7a_settings_trigger_fix.sql` replaces both functions with the identical guard logic and `RETURN NEW`. No data repair is needed: no rows were ever written.
 
 ## Schema note (0024)
 
-Migration `0024_phase7a_duplicate_detection.sql` widens the `ai_alert.entity_type` CHECK to admit `customer` and `supplier` (pair alerts point at the newer record; `product` was already allowed). Additive only — no new tables, no history touched, existing rows always satisfy the wider constraint.
+Migration `0025_phase7a_duplicate_detection.sql` widens the `ai_alert.entity_type` CHECK to admit `customer` and `supplier` (pair alerts point at the newer record; `product` was already allowed). Additive only — no new tables, no history touched, existing rows always satisfy the wider constraint.

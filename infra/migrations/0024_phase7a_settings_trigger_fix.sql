@@ -1,5 +1,5 @@
 -- ============================================================
--- 0023_phase7a_settings_trigger_fix.sql — repair the Phase 5
+-- 0024_phase7a_settings_trigger_fix.sql — repair the Phase 5
 -- overlap-guard BEFORE-triggers that silently discarded writes.
 --
 -- DEFECT (found by the Phase 7a intelligence integration suite on

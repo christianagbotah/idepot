@@ -1,5 +1,5 @@
 -- ============================================================
--- 0022_phase7a_intelligence.sql — Phase 7a rules-based
+-- 0023_phase7a_intelligence.sql — Phase 7a rules-based
 -- intelligence: alert foundation (ai-opportunity-map.md §2
 -- foundations + §3 phasing: tier 7a is rules-based and runs
 -- inside the existing API — no external AI service yet).

@@ -1,5 +1,5 @@
 -- ============================================================
--- 0024_phase7a_duplicate_detection.sql — Phase 7a duplicate
+-- 0025_phase7a_duplicate_detection.sql — Phase 7a duplicate
 -- detection (ai-opportunity-map.md §3 feature 15, tier 7a):
 -- duplicate:customer / duplicate:supplier / duplicate:product
 -- rules surface PAIR alerts whose entity is the newer of the two
