@@ -390,6 +390,7 @@ function TransferRows(props: {
         <td className="num">{t.lines.length}</td>
         <td>
           <div className="toolbar">
+            <a className="btn" href={`/print/stock-transfer/${t.id}`} target="_blank" rel="noreferrer">print</a>
             {t.status === 'draft' ? (
               <button className="btn" type="button" disabled={props.rowBusy} onClick={props.onDispatch}>
                 {props.rowBusy ? 'Working…' : 'Dispatch'}

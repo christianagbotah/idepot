@@ -81,6 +81,8 @@ import { DevicesAdminController } from './admin/devices.controller.js';
 import { UsersService } from './admin/users.service.js';
 // Phase 6 parity — cross-entity global search
 import { SearchController } from './search/search.controller.js';
+import { PrintController } from './print/print.controller.js';
+import { PrintService } from './print/print.service.js';
 import { SearchService } from './search/search.service.js';
 
 @Module({
@@ -128,6 +130,7 @@ import { SearchService } from './search/search.service.js';
     UsersAdminController,
     DevicesAdminController,
     SearchController,
+    PrintController,
   ],
   providers: [
     AuthService,
@@ -192,6 +195,7 @@ import { SearchService } from './search/search.service.js';
     UsersService,
     // Phase 6 parity — cross-entity global search
     SearchService,
+    PrintService,
     // global guard chain: authentication -> authorization
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RbacGuard },
