@@ -17,7 +17,7 @@ import type {
 import { UnauthorizedError } from '@idepot/domain';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { UnitOfWork } from '../db/unit-of-work.js';
-import { PG_ADMIN_POOL } from '../db/unit-of-work.js';
+import { PG_POOL } from '../db/unit-of-work.js';
 
 interface UserRow {
   id: string;
@@ -29,15 +29,16 @@ interface UserRow {
   status: string;
 }
 
-/** Read-only tenant resolution — the only request-time queries on the admin pool
- *  (RLS deliberately hides tenant rows from the app role without context). */
+/** Limited pre-auth tenant resolution via migration 0022 SECURITY DEFINER
+ * functions. The injected pool is always the ordinary RLS-subject app role;
+ * there is no request-time privileged/owner connection in the NestJS process. */
 @Injectable()
 export class TenancyLookupService {
-  constructor(@Inject(PG_ADMIN_POOL) private readonly adminPool: Pool) {}
+  constructor(@Inject(PG_POOL) private readonly lookupPool: Pool) {}
 
   async activeTenantBySlug(slug: string): Promise<{ id: string; slug: string }> {
-    const res = await this.adminPool.query<{ id: string; slug: string }>(
-      `SELECT id, slug FROM tenant WHERE slug = $1 AND status = 'active'`,
+    const res = await this.lookupPool.query<{ id: string; slug: string }>(
+      'SELECT id, slug FROM public.idepot_resolve_active_tenant($1::text)',
       [slug],
     );
     const row = res.rows[0];
@@ -46,8 +47,8 @@ export class TenancyLookupService {
   }
 
   async tenantSlugById(id: string): Promise<string | null> {
-    const res = await this.adminPool.query<{ slug: string }>(
-      'SELECT slug FROM tenant WHERE id = $1',
+    const res = await this.lookupPool.query<{ slug: string }>(
+      'SELECT public.idepot_resolve_tenant_slug($1::uuid) AS slug',
       [id],
     );
     return res.rows[0]?.slug ?? null;
