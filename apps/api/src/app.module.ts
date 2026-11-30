@@ -81,6 +81,7 @@ import { UsersService } from './admin/users.service.js';
 // Phase 7a — rules-based intelligence (alert-only, never auto-acts)
 import { IntelligenceController } from './intelligence/intelligence.controller.js';
 import { IntelligenceService } from './intelligence/intelligence.service.js';
+import { DemandForecastService } from './intelligence/forecast.service.js';
 
 @Module({
   imports: [DbModule],
@@ -191,6 +192,7 @@ import { IntelligenceService } from './intelligence/intelligence.service.js';
     UsersService,
     // Phase 7a — rules-based intelligence
     IntelligenceService,
+    DemandForecastService,
     // global guard chain: authentication -> authorization
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RbacGuard },

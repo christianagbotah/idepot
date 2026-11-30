@@ -15,3 +15,4 @@ export * from './purchasing.js';
 export * from './statements.js';
 export * from './returns.js';
 export * from './intelligence.js';
+export * from './forecasting.js';

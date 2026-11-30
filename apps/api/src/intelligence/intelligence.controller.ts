@@ -38,6 +38,7 @@ import { UnitOfWork } from '../db/unit-of-work.js';
 import { INTELLIGENCE_RULE_IDS, type IntelligenceRuleId } from './intelligence.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { IntelligenceService } from './intelligence.service.js';
+import { DemandForecastService } from './forecast.service.js';
 
 type Principal = { userId: string; tenantId: string; displayName: string };
 
@@ -75,6 +76,7 @@ const ListQuerySchema = z.object({
 export class IntelligenceController {
   constructor(
     private readonly service: IntelligenceService,
+    private readonly forecasts: DemandForecastService,
     private readonly uow: UnitOfWork,
   ) {}
 
@@ -83,6 +85,34 @@ export class IntelligenceController {
   @RequirePermissions('intelligence:read')
   rules() {
     return INTELLIGENCE_RULE_CATALOG;
+  }
+
+  /**
+   * Phase 7b probabilistic demand forecast (Directive 009 Priority 4).
+   * ADVISORY ONLY: per-product probabilistic forecasts (point + empirical
+   * prediction intervals), time-aware backtests, baseline benchmarks and
+   * safety-stock / reorder-point / EOQ recommendations from REAL demand
+   * history, supplier lead times, open POs and stock in transit. NEVER
+   * creates a purchase order or mutates financial state.
+   */
+  @Get('demand-forecast')
+  @RequirePermissions('intelligence:read')
+  demandForecast(
+    @Req() req: Request,
+    @Query('warehouseId') warehouseId?: string,
+    @Query('windowDays') windowDays?: string,
+    @Query('horizonDays') horizonDays?: string,
+    @Query('maxProducts') maxProducts?: string,
+    @Query('serviceLevel') serviceLevel?: string,
+  ) {
+    const p = principalOf(req);
+    return this.forecasts.forecast(p, {
+      warehouseId: warehouseId && warehouseId !== '' ? warehouseId : undefined,
+      windowDays: windowDays ? Number(windowDays) : undefined,
+      horizonDays: horizonDays ? Number(horizonDays) : undefined,
+      maxProducts: maxProducts ? Number(maxProducts) : undefined,
+      serviceLevel: serviceLevel ? Number(serviceLevel) : undefined,
+    });
   }
 
   /** Run rule evaluations now. Each rule gets its own transaction and
