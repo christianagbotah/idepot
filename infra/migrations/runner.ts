@@ -47,6 +47,12 @@ export async function runMigrations(opts: RunMigrationsOptions): Promise<Applied
   await client.connect();
   const applied: AppliedMigration[] = [];
   try {
+    // Development fixture fallback must NEVER provision a deployed service
+    // with a globally predictable database password.
+    if (process.env.NODE_ENV === 'production' &&
+        (!opts.appRolePassword || opts.appRolePassword === 'idepot_app_dev')) {
+      throw new Error('production migration requires an independently generated IDEPOT_APP_ROLE_PASSWORD');
+    }
     await client.query(
       ensureRoleSql(APP_ROLE, opts.appRolePassword ?? 'idepot_app_dev'),
     );
