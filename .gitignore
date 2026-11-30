@@ -9,6 +9,9 @@ build/
 .turbo/
 
 # Test runtime artifacts
+# Python schema-parity tooling generates bytecode during CI.
+__pycache__/
+*.py[cod]
 .pg-test/
 coverage/
 
