@@ -558,7 +558,10 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     expect(envApi).toContain('IDEPOT_JWT_SECRET=');
     // Owner review 6107460957: the app must not run as the migration/table owner.
     expect(envApi).toContain('IDEPOT_DATABASE_URL=postgresql://idepot_app:');
-    expect(envApi).toContain(`IDEPOT_DATABASE_ADMIN_URL=postgresql://${PG_ROLE}:`);
+    expect(envApi).not.toContain('IDEPOT_DATABASE_ADMIN_URL=');
+    const envSeed = readFileSync(join(APP_ROOT, '.env.seed'), 'utf8');
+    expect(envSeed).toContain(`IDEPOT_DATABASE_ADMIN_URL=postgresql://${PG_ROLE}:`);
+    // Migration/seed-only owner credentials must never reach PM2's API/web env.
     const envWeb = readFileSync(join(APP_ROOT, '.env.web'), 'utf8');
     expect(envWeb).not.toContain('IDEPOT_DATABASE_URL=');
     expect(envWeb).not.toContain('IDEPOT_DATABASE_ADMIN_URL=');
