@@ -21,9 +21,9 @@
  * (settings:manage) — the scan service resolves the effective
  * config and stamps it + its SHA-256 into every ai_model_run.
  */
-import { parseDecimal, MONEY_SCALE, QTY_SCALE } from './decimal.js';
+import { parseDecimal, formatDecimal, MONEY_SCALE, QTY_SCALE } from './decimal.js';
 
-export const INTELLIGENCE_RULE_VERSION = '1.1.0';
+export const INTELLIGENCE_RULE_VERSION = '1.2.0';
 
 export type AlertSeverity = 'info' | 'warning' | 'critical';
 
@@ -73,6 +73,14 @@ export interface IntelligenceRulesConfig {
     /** ignore products whose on-hand is below this floor (dust) */
     onHandFloor: number;
   };
+  reorder: {
+    /** trailing window (days) for the demand estimate */
+    demandWindowDays: number;
+    /** expected replenishment lead time (days) */
+    leadTimeDays: number;
+    /** extra buffer days beyond lead time before a recommendation fires */
+    safetyDays: number;
+  };
   anomaly: {
     /** order_discount/subtotal ratio ≥ this fraction → warning (0.10 = 10%) */
     discountWarnRatio: number;
@@ -98,6 +106,7 @@ export interface IntelligenceRulesConfig {
 export const DEFAULT_INTELLIGENCE_CONFIG: IntelligenceRulesConfig = {
   deadStock: { noSaleDays: 60, velocityWindowDays: 90 },
   stockoutRisk: { demandWindowDays: 30, leadTimeDays: 7, onHandFloor: 0.000001 },
+  reorder: { demandWindowDays: 30, leadTimeDays: 7, safetyDays: 3 },
   anomaly: {
     discountWarnRatio: 0.1,
     discountCriticalRatio: 0.25,
@@ -117,6 +126,7 @@ export function resolveIntelligenceConfig(raw: unknown): IntelligenceRulesConfig
   const out: IntelligenceRulesConfig = {
     deadStock: { ...DEFAULT_INTELLIGENCE_CONFIG.deadStock },
     stockoutRisk: { ...DEFAULT_INTELLIGENCE_CONFIG.stockoutRisk },
+    reorder: { ...DEFAULT_INTELLIGENCE_CONFIG.reorder },
     anomaly: { ...DEFAULT_INTELLIGENCE_CONFIG.anomaly },
     duplicate: { ...DEFAULT_INTELLIGENCE_CONFIG.duplicate },
   };
@@ -142,6 +152,16 @@ export function resolveIntelligenceConfig(raw: unknown): IntelligenceRulesConfig
     if (demandWindowDays != null) out.stockoutRisk.demandWindowDays = Math.max(1, Math.floor(demandWindowDays));
     if (leadTimeDays != null) out.stockoutRisk.leadTimeDays = Math.max(1, Math.floor(leadTimeDays));
     if (onHandFloor != null) out.stockoutRisk.onHandFloor = onHandFloor;
+  }
+  const reorder = src.reorder;
+  if (reorder && typeof reorder === 'object') {
+    const r = reorder as Record<string, unknown>;
+    const demandWindowDays = num(r.demandWindowDays);
+    const leadTimeDays = num(r.leadTimeDays);
+    const safetyDays = num(r.safetyDays);
+    if (demandWindowDays != null) out.reorder.demandWindowDays = Math.max(1, Math.floor(demandWindowDays));
+    if (leadTimeDays != null) out.reorder.leadTimeDays = Math.max(1, Math.floor(leadTimeDays));
+    if (safetyDays != null) out.reorder.safetyDays = Math.floor(safetyDays);
   }
   const anomaly = src.anomaly;
   if (anomaly && typeof anomaly === 'object') {
@@ -378,6 +398,105 @@ export function evaluateStockoutRisk(input: StockoutRiskInput, cfg: Intelligence
       demandWindowDays: cfg.stockoutRisk.demandWindowDays,
       daysOfCover: daysOfCover == null ? null : Number(daysOfCover.toFixed(2)),
       leadTimeDays: cfg.stockoutRisk.leadTimeDays,
+    },
+  };
+}
+
+// ---------------------------------------------------------------------------
+// Rule: intelligent reorder recommendation (opportunity map feature 6,
+// Directive 008 §7 inventory intelligence — deterministic lead-time-aware
+// tier ahead of the probabilistic 7b forecasting)
+// ---------------------------------------------------------------------------
+
+export interface ReorderInput {
+  productId: string;
+  productCode: string;
+  productName: string;
+  warehouseId: string;
+  warehouseCode: string;
+  onHandBase: string;
+  /** BASE units on OPEN purchase orders (ordered − received) for this
+   *  product/warehouse — the pipeline already ordered and not yet received */
+  onOrderBase: string;
+  /** BASE units sold inside the trailing demand window (issue movements) */
+  demandInWindow: string;
+  /** true when the product sold at least once inside the window */
+  soldInWindow: boolean;
+}
+
+/**
+ * Reorder recommendation, rules-first. Cover requirement over the horizon
+ * `leadTimeDays + safetyDays` compared EXACTLY against availability by
+ * integer cross-multiplication (never through a float):
+ *
+ *   available · windowDays < demand · (leadTime + safety)
+ *   where available = onHand + onOrder
+ *
+ * - the stockout rule owns the OUT-NOW case (on-hand at the dust floor);
+ *   this rule deliberately stays silent there to avoid double advice;
+ * - severity escalates to `warning` when availability does not even cover
+ *   the bare LEAD-TIME demand (a stockout inside the pipeline window is
+ *   likely, not just outside the safety buffer); otherwise `info`;
+ * - the suggested order quantity is the EXACT ceiling of the shortfall
+ *   spread over the window: ceil((demand·horizon − available·window) / window).
+ *
+ * The rule is ADVISORY ONLY: it produces a draft alert; it never creates a
+ * purchase order, reserves stock, or touches posting (master prompt rule 14).
+ */
+export function evaluateReorderRecommendation(input: ReorderInput, cfg: IntelligenceRulesConfig): AlertDraft | null {
+  const onHand = parseDecimal(input.onHandBase, QTY_SCALE);
+  const onOrder = parseDecimal(input.onOrderBase, QTY_SCALE);
+  const demand = parseDecimal(input.demandInWindow, QTY_SCALE);
+
+  // no demand evidence → the recommendation has nothing to stand on
+  if (demand <= 0n || !input.soldInWindow) return null;
+
+  const windowDays = BigInt(cfg.reorder.demandWindowDays);
+  const horizonDays = BigInt(cfg.reorder.leadTimeDays + cfg.reorder.safetyDays);
+  const available = onHand + onOrder;
+
+  // exact comparisons: available/window < demand·horizon/demandWindow
+  //   ⇔ available · windowDays < demand · horizonDays
+  const shortfallDays = demand * horizonDays - available * windowDays;
+  if (shortfallDays <= 0n) return null;
+
+  // the stockout rule owns the near-zero case; avoid double advice
+  const floor = parseDecimal(String(cfg.stockoutRisk.onHandFloor), QTY_SCALE);
+  if (onHand <= floor) return null;
+
+  // lead-time-only shortfall ⇒ likely stockout within the pipeline window
+  const leadShortfall = demand * BigInt(cfg.reorder.leadTimeDays) - available * windowDays;
+  const severity: AlertSeverity = leadShortfall > 0n ? 'warning' : 'info';
+
+  // suggested order quantity = ceil(shortfallDays / windowDays) — exact
+  const suggestedQtyBase = (shortfallDays + windowDays - 1n) / windowDays;
+
+  return {
+    ruleId: 'reorder-recommendation',
+    severity,
+    dedupeKey: `reorder-recommendation:${input.productId}:${input.warehouseId}`,
+    entityType: 'product',
+    entityId: input.productId,
+    entityLabel: `${input.productCode} — ${input.productName} @ ${input.warehouseCode}`,
+    title: severity === 'warning' ? 'Reorder before the pipeline window ends' : 'Reorder recommended',
+    reason:
+      `${input.productCode} (${input.productName}) at ${input.warehouseCode} sold ${input.demandInWindow} base units ` +
+      `in the last ${cfg.reorder.demandWindowDays} days. Availability ${input.onHandBase} on hand + ${input.onOrderBase} on order ` +
+      `does not cover ${cfg.reorder.leadTimeDays}-day lead time + ${cfg.reorder.safetyDays}-day safety at this velocity — ` +
+      `order approximately ${suggestedQtyBase} base units. Advisory only: a human decides and posts any purchase order.`,
+    evidence: {
+      productCode: input.productCode,
+      productName: input.productName,
+      warehouseCode: input.warehouseCode,
+      onHandBase: input.onHandBase,
+      onOrderBase: input.onOrderBase,
+      demandInWindow: input.demandInWindow,
+      demandWindowDays: cfg.reorder.demandWindowDays,
+      leadTimeDays: cfg.reorder.leadTimeDays,
+      safetyDays: cfg.reorder.safetyDays,
+      coversLeadTimeOnly: leadShortfall > 0n,
+      suggestedQtyBase: formatDecimal(suggestedQtyBase, QTY_SCALE),
+      decisionMath: 'available·window < demand·(lead+safety), exact integer cross-multiply',
     },
   };
 }

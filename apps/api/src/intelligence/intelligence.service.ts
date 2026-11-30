@@ -25,6 +25,7 @@ import {
   evaluateDiscountAnomaly,
   evaluateDuplicateParties,
   evaluateDuplicateProducts,
+  evaluateReorderRecommendation,
   evaluateReversalActivity,
   evaluateShiftVariance,
   evaluateStockoutRisk,
@@ -45,6 +46,7 @@ import { UnitOfWork, type UowContext } from '../db/unit-of-work.js';
 export const INTELLIGENCE_RULE_IDS = [
   'dead-stock',
   'stockout-risk',
+  'reorder-recommendation',
   'anomaly:invoice-discount',
   'anomaly:after-hours',
   'anomaly:shift-variance',
@@ -93,6 +95,7 @@ async function loadStockRules(ctx: UowCtx, cfg: IntelligenceRulesConfig): Promis
     first_inbound_at: Date | null;
     velocity_qty: string;
     demand_qty: string;
+    on_order_qty: string;
   }>(
     `SELECT p.id AS product_id, p.code AS product_code, p.name AS product_name,
             w.id AS warehouse_id, w.code AS warehouse_code,
@@ -100,7 +103,8 @@ async function loadStockRules(ctx: UowCtx, cfg: IntelligenceRulesConfig): Promis
             li.last_issue_at,
             fi.first_inbound_at,
             COALESCE(v.qty, 0)::text AS velocity_qty,
-            COALESCE(d.qty, 0)::text AS demand_qty
+            COALESCE(d.qty, 0)::text AS demand_qty,
+            COALESCE(po.qty, 0)::text AS on_order_qty
        FROM stock_balance sb
        JOIN product p ON p.id = sb.product_id AND p.tenant_id = sb.tenant_id
        JOIN warehouse w ON w.id = sb.warehouse_id AND w.tenant_id = sb.tenant_id
@@ -132,6 +136,16 @@ async function loadStockRules(ctx: UowCtx, cfg: IntelligenceRulesConfig): Promis
             AND sm.warehouse_id = sb.warehouse_id AND sm.movement_type = 'issue'
             AND sm.occurred_at >= now() - make_interval(days => $3)
        ) d ON true
+       -- open pipeline: ordered-but-not-received base units on live POs
+       -- (draft/submitted POs are NOT commitments; closed/cancelled excluded)
+       LEFT JOIN LATERAL (
+         SELECT SUM(pol.ordered_quantity_base - pol.received_quantity_base) AS qty
+           FROM purchase_order_line pol
+           JOIN purchase_order po_hdr ON po_hdr.id = pol.purchase_order_id
+          WHERE po_hdr.tenant_id = sb.tenant_id AND pol.product_id = sb.product_id
+            AND po_hdr.warehouse_id = sb.warehouse_id
+            AND po_hdr.status IN ('approved','issued','partially_received')
+       ) po ON true
       WHERE sb.tenant_id = $1 AND p.status = 'active'`,
     [ctx.tenantId, cfg.deadStock.velocityWindowDays, cfg.stockoutRisk.demandWindowDays],
   );
@@ -163,6 +177,16 @@ async function loadStockRules(ctx: UowCtx, cfg: IntelligenceRulesConfig): Promis
       cfg,
     );
     if (stockout) drafts.push(stockout);
+    const reorder = evaluateReorderRecommendation(
+      {
+        ...base,
+        onOrderBase: r.on_order_qty,
+        demandInWindow: r.demand_qty,
+        soldInWindow: Number(r.demand_qty) > 0,
+      },
+      cfg,
+    );
+    if (reorder) drafts.push(reorder);
   }
   return drafts;
 }
@@ -534,6 +558,7 @@ const RULE_LOADERS: Record<
 > = {
   'dead-stock': (ctx, cfg) => loadStockRules(ctx, cfg),
   'stockout-risk': (ctx, cfg) => loadStockRules(ctx, cfg),
+  'reorder-recommendation': (ctx, cfg) => loadStockRules(ctx, cfg),
   'anomaly:invoice-discount': loadDiscountAnomalies,
   'anomaly:after-hours': loadAfterHours,
   'anomaly:shift-variance': loadShiftVariances,

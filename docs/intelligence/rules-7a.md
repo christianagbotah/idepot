@@ -97,6 +97,24 @@ Unknown keys are ignored; non-numeric/negative values are rejected back to defau
 
 Scans are explicit (`intelligence:manage`). There is deliberately no in-process scheduler yet: POS-path independence comes first, and a dedicated worker (consuming the outbox feed) arrives with the 7b forecasting service. A daily scan cadence is the recommended operational pattern until then.
 
+## Reorder recommendation (Round 008 — inventory intelligence, feature 6)
+
+`evaluateReorderRecommendation` extends the 7a rule set with the first
+lead-time-aware purchasing recommendation (Directive 008 §7, inventory
+intelligence). It compares availability (`onHand + onOrder`, where on-order is
+the ordered-minus-received quantity on live purchase orders in
+`approved/issued/partially_received`) against the demand estimate from the
+trailing window, using the exact integer cross-multiply
+`available·windowDays < demand·(leadTimeDays+safetyDays)` — never a float.
+Severity escalates to `warning` when bare lead-time demand is not covered;
+the suggested quantity is the exact ceiling of the shortfall spread over the
+window (`formatDecimal`, QTY_SCALE). The rule defers to the stockout rule at
+the dust floor (no double advice) and is strictly ADVISORY: it creates an
+alert; a human decides and posts any purchase order (master prompt rule 14).
+Config lives under the `reorder` section of `intelligence.rules`
+(demandWindowDays/leadTimeDays/safetyDays). Rule version 1.1.0 → 1.2.0;
+`INTELLIGENCE_RULE_IDS` grows to 12 and the scan ledger records the new run.
+
 ## Defect found and fixed en route (0023)
 
 The Phase 7a integration suite exposed a latent Phase 5 defect: the `trg_kpi_target_overlap_guard` and `trg_tenant_setting_overlap_guard` BEFORE-triggers ended in `RETURN NULL`, which in PostgreSQL **silently skips the operation** — every `kpi_target` and `tenant_setting` INSERT/UPDATE since migration 0019 was a no-op (the settings API returned 500 on its post-insert read-back; no prior test exercised either write path). Migration `0024_phase7a_settings_trigger_fix.sql` replaces both functions with the identical guard logic and `RETURN NEW`. No data repair is needed: no rows were ever written.

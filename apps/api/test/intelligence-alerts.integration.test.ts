@@ -282,7 +282,7 @@ describe('Phase 7a intelligence: rules, queue semantics, RBAC, config, isolation
   it('seeds produce the exact expected alert set on the first scan', async () => {
     const { status, body } = await scan(manager);
     expect(status, JSON.stringify(body)).toBe(201);
-    expect(body.runs).toHaveLength(11);
+    expect(body.runs).toHaveLength(12); // reorder-recommendation joined the rule set (Round 008)
     for (const r of body.runs) {
       expect(r.status, `rule ${r.ruleId}: ${r.error}`).toBe('completed');
     }
@@ -529,7 +529,7 @@ describe('Phase 7a intelligence: rules, queue semantics, RBAC, config, isolation
     const failedRun = (runsRes.body as RunRow[]).find((r) => r.rule_id === 'anomaly:shift-variance' && r.status === 'failed');
     expect(failedRun).toBeTruthy();
     expect(failedRun!.error).toBeTruthy();
-    expect(failedRun!.rule_version).toBe('1.1.0');
+    expect(failedRun!.rule_version).toBe('1.2.0'); // bumped with the reorder rule
 
     // restore the default configuration (empty override → domain defaults)
     await fx.admin.query(

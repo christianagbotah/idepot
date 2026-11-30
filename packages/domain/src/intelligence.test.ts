@@ -14,6 +14,7 @@ import {
   evaluateDuplicateParties,
   evaluateDuplicateProducts,
   evaluateReversalActivity,
+  evaluateReorderRecommendation,
   evaluateShiftVariance,
   evaluateStockoutRisk,
   evaluateVoidedInvoice,
@@ -173,6 +174,67 @@ describe('evaluateStockoutRisk', () => {
     // 3.499999 on hand is short of 7 days: warning
     const d = evaluateStockoutRisk(si({ demandInWindow: '15.000000', onHandBase: '3.499999' }), DEFAULT_INTELLIGENCE_CONFIG);
     expect(d!.severity).toBe('warning');
+  });
+});
+
+describe('evaluateReorderRecommendation', () => {
+  const ri = (over: Partial<Parameters<typeof evaluateReorderRecommendation>[0]>) => ({
+    productId: 'p-1',
+    productCode: 'SKU-1',
+    productName: 'Test Product',
+    warehouseId: 'w-1',
+    warehouseCode: 'WH-1',
+    onHandBase: '10.000000',
+    onOrderBase: '0.000000',
+    demandInWindow: '30.000000',
+    soldInWindow: true,
+    ...over,
+  });
+
+  it('stays silent when the pipeline covers lead time + safety at the current velocity', () => {
+    // demand 30/30d = 1/day; horizon 10d → need 10; available 10 + 0 → exactly covered → no alert
+    expect(evaluateReorderRecommendation(ri({ onHandBase: '10.000000' }), DEFAULT_INTELLIGENCE_CONFIG)).toBeNull();
+    // on-order covers the shortfall: 5 on hand + 6 on order = 11 > 10 → silent
+    expect(evaluateReorderRecommendation(ri({ onHandBase: '5.000000', onOrderBase: '6.000000' }), DEFAULT_INTELLIGENCE_CONFIG)).toBeNull();
+  });
+
+  it('recommends (info) when only the safety buffer is short, with the EXACT ceiling suggestion', () => {
+    // demand 30/30d = 1/day; horizon 10d → need 10; available 8 → shortfall 2 over 10d → ceil(2·?)…
+    // shortfallDays = 30·10 − 8·30 = 60 → suggested = ceil(60/30) = 2
+    const d = evaluateReorderRecommendation(ri({ onHandBase: '8.000000' }), DEFAULT_INTELLIGENCE_CONFIG);
+    expect(d).not.toBeNull();
+    expect(d!.ruleId).toBe('reorder-recommendation');
+    expect(d!.severity).toBe('info');
+    expect(d!.evidence.suggestedQtyBase).toBe('2.000000');
+    expect(d!.evidence.coversLeadTimeOnly).toBe(false);
+  });
+
+  it('escalates to warning when even bare lead-time demand is not covered', () => {
+    // demand 30/30d = 1/day; lead 7d → need 7; available 5 → lead shortfall 5·30 − 30·7 = −60? no:
+    // leadShortfall = 30·7 − 5·30 = 210 − 150 = 60 > 0 → warning
+    const d = evaluateReorderRecommendation(ri({ onHandBase: '5.000000' }), DEFAULT_INTELLIGENCE_CONFIG);
+    expect(d!.severity).toBe('warning');
+    expect(d!.evidence.coversLeadTimeOnly).toBe(true);
+    // suggested = ceil((30·10 − 150)/30) = ceil(150/30) = 5
+    expect(d!.evidence.suggestedQtyBase).toBe('5.000000');
+  });
+
+  it('defers to the stockout rule at the dust floor (no double advice)', () => {
+    expect(
+      evaluateReorderRecommendation(ri({ onHandBase: '0.000000', onOrderBase: '0.000000' }), DEFAULT_INTELLIGENCE_CONFIG),
+    ).toBeNull();
+  });
+
+  it('stays silent without demand evidence or with an exact equal cover', () => {
+    expect(evaluateReorderRecommendation(ri({ demandInWindow: '0.000000', soldInWindow: false }), DEFAULT_INTELLIGENCE_CONFIG)).toBeNull();
+    // available·window == demand·horizon → no shortfall (10·30 == 30·10)
+    expect(evaluateReorderRecommendation(ri({ onHandBase: '10.000000' }), DEFAULT_INTELLIGENCE_CONFIG)).toBeNull();
+  });
+
+  it('honours tenant overrides of the horizon (safetyDays=0 shrinks the trigger)', () => {
+    const cfg = resolveIntelligenceConfig({ reorder: { leadTimeDays: 7, safetyDays: 0 } });
+    // horizon 7d → need 7; available 8 → covered → silent (the same stock that fired info at horizon 10)
+    expect(evaluateReorderRecommendation(ri({ onHandBase: '8.000000' }), cfg)).toBeNull();
   });
 });
 
