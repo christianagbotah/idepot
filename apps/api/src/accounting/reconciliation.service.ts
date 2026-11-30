@@ -265,9 +265,20 @@ export class ReconciliationService {
     );
   }
 
-  /** COGS ↔ inventory: Σ sale-issue cost_value on the stock ledger as of the
-   *  report date (reversal movements subtracted) must equal the COGS posted
-   *  through the GL up to the same date. */
+  /** COGS ↔ inventory: net cost of goods issued on the stock ledger as of
+   *  the report date must equal the COGS posted through the GL up to the
+   *  same date. The ledger side nets the append-only correction movements
+   *  an invoice reversal posts, AND the restock receipts a processed
+   *  return posts (source 'return_order', at ORIGINAL cost evidence) —
+   *  each of those receipts mirrors a credit-note COGS reversal journal
+   *  (Dr inventory / Cr COGS), so both sides drop by the same amount.
+   *  scrap/reject/no_restock dispositions post neither a receipt nor a
+   *  COGS reversal — their cost transparently stays in COGS on both sides.
+   *
+   *  Phase 5 (independent review 5852472160 extension): the return leg was
+   *  missing — a tenant with one restocked return failed this check by
+   *  exactly the returned cost (GL 150 vs ledger 180 for a 30-cost unit),
+   *  even though both ledgers were individually correct. */
   private async cogsInventoryCheck(ctx: UowContext, asOf: string): Promise<ReconciliationCheckDto> {
     const cogsControl = await this.controlBalance(ctx, 'cogs', asOf, '1970-01-01');
     const ledger = await ctx.query<{ total: string }>(
@@ -278,6 +289,9 @@ export class ReconciliationService {
          - COALESCE(SUM(cost_value) FILTER (
            WHERE movement_type = 'reversal' AND source_document_type = 'invoice_reversal'
              AND occurred_at::date <= $2::date), 0)
+         - COALESCE(SUM(cost_value) FILTER (
+           WHERE movement_type = 'receipt' AND source_document_type = 'return_order'
+             AND occurred_at::date <= $2::date), 0)
        )::text AS total
        FROM stock_movement
        WHERE tenant_id = $1`,
@@ -286,10 +300,10 @@ export class ReconciliationService {
     const subledger = parseMoney(ledger.rows[0]!.total);
     return this.check(
       'cogs_vs_stock_ledger',
-      'Σ sale-issue cost_value on the stock ledger (as-of dated, reversals subtracted)',
+      'Net cost of goods issued on the stock ledger (as-of dated; invoice-reversal AND restocked-return movements netted)',
       cogsControl,
       subledger,
-      'both sides cut at the same as-of date; reversed sales subtract their (verbatim-cost) reversal movement and the compensating reversal journal symmetrically',
+      'both sides cut at the same as-of date; reversed sales subtract their (verbatim-cost) reversal movement and the compensating reversal journal symmetrically; a restocked return subtracts its (original-cost) receipt movement and its credit-note COGS reversal journal symmetrically — scrap/no-restock returns post neither and keep their cost in COGS on both sides',
     );
   }
 
