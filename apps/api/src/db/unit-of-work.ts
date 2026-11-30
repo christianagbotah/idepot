@@ -20,7 +20,6 @@ import type { AuditEventProps } from '@idepot/domain';
 import { ConflictError } from '@idepot/domain';
 
 export const PG_POOL = 'PG_POOL';
-export const PG_ADMIN_POOL = 'PG_ADMIN_POOL';
 
 export interface UowContext {
   tenantId: string;
