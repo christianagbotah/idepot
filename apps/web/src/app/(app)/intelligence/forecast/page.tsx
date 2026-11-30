@@ -11,6 +11,7 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from '../../../../lib/session';
 import { apiFetch, apiErrorMessage, qs } from '../../../../lib/api';
+import type { ListDto } from '../../../../lib/types';
 import ForecastChart from '../../../../components/forecast-chart';
 
 type Recommendation = {
@@ -143,8 +144,10 @@ export default function ForecastDashboardPage() {
 
   useEffect(() => {
     if (!session || !canRead) return;
-    apiFetch<WarehouseRow[]>('/warehouses', { token: session.accessToken })
-      .then((rows) => setWarehouses(rows))
+    // /warehouses is a paged ListDto ({ items: [...] }), not a bare array —
+    // .map on the DTO itself is the purchasing-pages crash class from b609b7a
+    apiFetch<ListDto<WarehouseRow>>('/warehouses', { token: session.accessToken })
+      .then((res) => setWarehouses(res.items))
       .catch(() => setWarehouses([])); // warehouse:read is optional for the forecast page
   }, [session, canRead]);
 

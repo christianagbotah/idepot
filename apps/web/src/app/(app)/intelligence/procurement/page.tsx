@@ -12,6 +12,7 @@
 import { Fragment, useCallback, useEffect, useMemo, useState } from 'react';
 import { useSession } from '../../../../lib/session';
 import { apiFetch, apiErrorMessage, qs } from '../../../../lib/api';
+import type { ListDto } from '../../../../lib/types';
 
 type PriceTrend = {
   samples: number;
@@ -135,8 +136,9 @@ export default function ProcurementIntelligencePage() {
 
   useEffect(() => {
     if (!session || !convertAllowed) return;
-    apiFetch<WarehouseRow[]>('/warehouses', { token: session.accessToken })
-      .then((rows) => setWarehouses(rows))
+    // /warehouses is a paged ListDto ({ items: [...] }), not a bare array
+    apiFetch<ListDto<WarehouseRow>>('/warehouses', { token: session.accessToken })
+      .then((res) => setWarehouses(res.items))
       .catch(() => setWarehouses([]));
   }, [session, convertAllowed]);
 
