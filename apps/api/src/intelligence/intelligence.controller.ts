@@ -47,6 +47,8 @@ import { FinancialIntelligenceService } from './financial.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { AssistantService } from './assistant.service.js';
 
+import { visibleAlertRules } from './alert-access.js';
+
 type Principal = { userId: string; tenantId: string; displayName: string; roles: string[] };
 
 function principalOf(req: Request): Principal {
@@ -129,8 +131,9 @@ export class IntelligenceController {
   /** Self-describing rule catalog (ids, semantics, default thresholds). */
   @Get('rules')
   @RequirePermissions('intelligence:read')
-  rules() {
-    return INTELLIGENCE_RULE_CATALOG;
+  rules(@Req() req: Request) {
+    const allowed = visibleAlertRules(principalOf(req).roles);
+    return INTELLIGENCE_RULE_CATALOG.filter((rule) => allowed === null || allowed.includes(rule.ruleId));
   }
 
   /**
@@ -376,7 +379,7 @@ export class IntelligenceController {
   async alerts(@Req() req: Request, @Query() query: Record<string, string | undefined>) {
     const p = principalOf(req);
     const q = parseBody(ListQuerySchema, query);
-    return this.service.listAlerts(p.tenantId, q);
+    return this.service.listAlerts(p.tenantId, q, visibleAlertRules(p.roles));
   }
 
   /** Alert detail with evidence and the feedback trail. */
@@ -384,7 +387,7 @@ export class IntelligenceController {
   @RequirePermissions('intelligence:read')
   async alert(@Req() req: Request, @Param('id', ParseUUIDPipe) id: string) {
     const p = principalOf(req);
-    const result = await this.service.getAlert(p.tenantId, id);
+    const result = await this.service.getAlert(p.tenantId, id, visibleAlertRules(p.roles));
     if (!result.alert) throw new NotFoundException('unknown alert');
     return result;
   }
@@ -455,7 +458,8 @@ export class IntelligenceController {
     const p = principalOf(req);
     const dto = parseBody(FeedbackSchema, body);
     return this.uow.run({ tenantId: p.tenantId, userId: p.userId }, async (ctx) => {
-      const alert = await ctx.query(`SELECT id FROM ai_alert WHERE tenant_id = $1 AND id = $2`, [ctx.tenantId, id]);
+      const alert = await ctx.query(`SELECT id FROM ai_alert WHERE tenant_id = $1 AND id = $2
+          AND ($3::text[] IS NULL OR rule_id = ANY($3::text[]))`, [ctx.tenantId, id, visibleAlertRules(p.roles)]);
       if (alert.rows.length === 0) throw new NotFoundException('unknown alert');
       const res = await ctx.query(
         `INSERT INTO ai_feedback (tenant_id, alert_id, useful, reason, created_by)
@@ -484,6 +488,6 @@ export class IntelligenceController {
   async runs(@Req() req: Request, @Query('limit') limit?: string) {
     const p = principalOf(req);
     const n = Math.min(Math.max(Number.parseInt(limit ?? '20', 10) || 20, 1), 100);
-    return this.service.listRuns(p.tenantId, n);
+    return this.service.listRuns(p.tenantId, n, visibleAlertRules(p.roles));
   }
 }

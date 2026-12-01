@@ -745,6 +745,7 @@ export class IntelligenceService {
       limit: number;
       offset: number;
     },
+    allowedRules: string[] | null,
   ) {
     return this.uow.run({ tenantId }, async (ctx) => {
       const rows = await ctx.query(
@@ -756,6 +757,7 @@ export class IntelligenceService {
             AND ($3::text IS NULL OR rule_id = $3)
             AND ($4::text IS NULL OR severity = $4)
             AND ($5::text IS NULL OR entity_type = $5)
+            AND ($8::text[] IS NULL OR rule_id = ANY($8::text[]))
           ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END,
                    updated_at DESC
           LIMIT $6 OFFSET $7`,
@@ -767,13 +769,14 @@ export class IntelligenceService {
           filters.entityType ?? null,
           filters.limit,
           filters.offset,
+          allowedRules,
         ],
       );
       return rows.rows;
     });
   }
 
-  async getAlert(tenantId: string, id: string) {
+  async getAlert(tenantId: string, id: string, allowedRules: string[] | null) {
     return this.uow.run({ tenantId }, async (ctx) => {
       const rows = await ctx.query(
         `SELECT a.id, a.rule_id, a.severity, a.status, a.dedupe_key, a.entity_type, a.entity_id,
@@ -787,9 +790,11 @@ export class IntelligenceService {
                FROM ai_feedback
               WHERE alert_id = a.id AND tenant_id = a.tenant_id
            ) f ON true
-          WHERE a.tenant_id = $1 AND a.id = $2`,
-        [ctx.tenantId, id],
+          WHERE a.tenant_id = $1 AND a.id = $2
+            AND ($3::text[] IS NULL OR a.rule_id = ANY($3::text[]))`,
+        [ctx.tenantId, id, allowedRules],
       );
+      if (!rows.rows.length) return { alert: null, feedback: [] };
       const feedback = await ctx.query(
         `SELECT id, useful, reason, created_by, created_at
            FROM ai_feedback WHERE tenant_id = $1 AND alert_id = $2
@@ -800,16 +805,17 @@ export class IntelligenceService {
     });
   }
 
-  async listRuns(tenantId: string, limit: number) {
+  async listRuns(tenantId: string, limit: number, allowedRules: string[] | null) {
     return this.uow.run({ tenantId }, async (ctx) => {
       const rows = await ctx.query(
         `SELECT id, rule_id, rule_version, config_hash, window_from, window_to,
                 alerts_created, alerts_suppressed, status, error, triggered_by, started_at, finished_at
            FROM ai_model_run
           WHERE tenant_id = $1
+            AND ($3::text[] IS NULL OR rule_id = ANY($3::text[]))
           ORDER BY created_at DESC
           LIMIT $2`,
-        [ctx.tenantId, limit],
+        [ctx.tenantId, limit, allowedRules],
       );
       return rows.rows;
     });

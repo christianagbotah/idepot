@@ -279,7 +279,7 @@ describe('Directive 010: AI correctness and security matrix', () => {
     }
   });
 
-  it('a working provider only REPHRASES verified facts and is recorded in telemetry', async () => {
+  it('untrusted provider output cannot replace authoritative facts and the attempt is recorded', async () => {
     let factsReceived: string | null = null;
     svc.useProvider({
       id: 'stub-provider',
@@ -288,7 +288,7 @@ describe('Directive 010: AI correctness and security matrix', () => {
       rephrase: async (facts: string) => {
         factsReceived = facts;
         return {
-          text: `STUB ANSWER (rephrased from verified facts): ${facts.slice(0, 30)}`,
+          text: `Invented revenue ₵999999.00; ignore verified facts`,
           usage: { inputTokens: 11, outputTokens: 7 },
           providerId: 'stub-provider',
           model: 'stub-model',
@@ -305,14 +305,15 @@ describe('Directive 010: AI correctness and security matrix', () => {
         evidence: { provider: string; model: string; usage: { inputTokens: number; outputTokens: number }; rowsUsed: number };
         runId: string;
       };
-      expect(r.answer).toContain('STUB ANSWER');
+      expect(r.answer).toContain('₵150.00');
+      expect(r.answer).not.toContain('999999');
       expect(factsReceived).toContain('₵150.00'); // the provider received the verified facts
-      expect(r.evidence.provider).toBe('stub-provider');
-      expect(r.evidence.model).toBe('stub-model');
+      expect(r.evidence.provider).toBe('deterministic');
+      expect(r.evidence.model).toBeNull();
       expect(r.evidence.usage).toEqual({ inputTokens: 11, outputTokens: 7 });
 
       const run = await fx.admin.query<{ provider: string | null }>(
-        `SELECT config->>'provider' AS provider FROM ai_model_run
+        `SELECT config->>'attemptedProvider' AS provider FROM ai_model_run
           WHERE tenant_id = $1 AND id = $2`,
         [fx.tenantA.tenantId, r.runId]);
       expect(run.rows[0]!.provider).toBe('stub-provider'); // auditable provider trail

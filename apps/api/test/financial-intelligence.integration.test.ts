@@ -216,7 +216,7 @@ describe('phase 7d financial intelligence: advisory, explainable, tenant-isolate
     expect(s).toBeTruthy();
     // the 10 unapplied remainder will not match a 100-open invoice — the
     // response must say so honestly rather than invent a match
-    expect(s!.amount).toBeGreaterThan(0);
+    expect(s!.amount).toBe(10);
     expect(r.note).toContain('Advisory only');
   });
 
@@ -258,4 +258,54 @@ describe('phase 7d financial intelligence: advisory, explainable, tenant-isolate
       .set(cashier);
     expect(res.status).toBe(403);
   });
+
+  it('does not collect returned or deposit-settled debt or reuse consumed deposits', async () => {
+    const sale = await request(app.getHttpServer()).post('/api/sales/commit').set(owner).send({
+      warehouseId: whA, customerId: customerRisky,
+      lines: [{ productId: productA, quantityBase: '10', unitPrice: '10.00' }], tenders: [],
+    });
+    expect(sale.status).toBe(201);
+    const invoiceId = sale.body.invoice.id as string;
+    const reason = await request(app.getHttpServer()).post('/api/returns/reasons').set(owner).send({
+      code: 'FIN_RETURN', name: 'Financial review return', requiresApproval: false,
+      refundPermitted: true, storeCreditPermitted: true, replacementPermitted: false, restockPermitted: true,
+    });
+    expect(reason.status).toBe(201);
+    await fx.admin.query(`INSERT INTO tenant_config (tenant_id, refund_approval_threshold) VALUES ($1, 100000)
+      ON CONFLICT (tenant_id) DO UPDATE SET refund_approval_threshold = 100000`, [fx.tenantA.tenantId]);
+    const ret = await request(app.getHttpServer()).post('/api/returns').set(owner).send({
+      invoiceId, reasonCode: 'FIN_RETURN', creditDisposition: 'refund', submit: true,
+      lines: [{ invoiceLineId: sale.body.invoice.lines[0].id, quantity: '2', condition: 'good', disposition: 'restock_sellable' }],
+    });
+    expect(ret.status).toBe(201);
+    expect((await request(app.getHttpServer()).post(`/api/returns/${ret.body.id}/receive`).set(owner).send({})).status).toBe(201);
+    const processed = await request(app.getHttpServer()).post(`/api/returns/${ret.body.id}/process`).set(owner).send({});
+    expect(processed.status).toBe(201);
+    expect(processed.body.arAmount).toBe('20.0000');
+    const deposit = await request(app.getHttpServer()).post('/api/deposits').set(owner).send({
+      customerId: customerRisky, amount: '30.00', tenders: [{ method: 'cash', amount: '30.00' }],
+    });
+    expect(deposit.status).toBe(201);
+    const application = await request(app.getHttpServer()).post('/api/credits/apply').set(owner).send({
+      depositId: deposit.body.id, invoiceId, amount: '30.00',
+    });
+    expect(application.status).toBe(201);
+    const collections = await request(app.getHttpServer()).get('/api/intelligence/financial/receivables').set(owner);
+    expect(collections.status).toBe(200);
+    expect((collections.body.items as Array<{ invoiceId: string; amountOpen: number }>).find((i) => i.invoiceId === invoiceId)?.amountOpen).toBe(50);
+    const assistant = await request(app.getHttpServer()).post('/api/intelligence/assistant/query').set(owner).send({ question: 'who owes us money?' });
+    expect(assistant.status).toBe(201);
+    expect(assistant.body.answer).toContain('₵270.00');
+    const overview = await request(app.getHttpServer()).get('/api/intelligence/financial/overview').set(owner);
+    expect(overview.status).toBe(200);
+    expect(overview.body.receivablesAging.total).toBe(270);
+    const depPayment = await fx.admin.query<{ payment_id: string }>('SELECT payment_id FROM customer_deposit WHERE id = $1', [deposit.body.id]);
+    const reconciliation = await request(app.getHttpServer()).get('/api/intelligence/financial/reconciliation').set(owner);
+    expect(reconciliation.status).toBe(200);
+    expect((reconciliation.body.suggestions as Array<{ paymentId: string }>).some((p) => p.paymentId === depPayment.rows[0]!.payment_id)).toBe(false);
+    const accounting = await request(app.getHttpServer()).get('/api/accounting/reconciliation').set(owner);
+    expect(accounting.status).toBe(200);
+    expect((accounting.body.checks as Array<{ check: string; passed: boolean }>).find((c) => c.check === 'cogs_vs_stock_ledger')?.passed).toBe(true);
+  });
+
 });

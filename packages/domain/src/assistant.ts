@@ -4,9 +4,8 @@
  * PURE functions. The assistant answers natural-language questions ONLY
  * through a fixed catalog of intents; every intent maps to ONE
  * parameterized, permission-checked query handler executed by the API.
- * User text NEVER becomes SQL. An optional LLM provider may re-phrase
- * an answer computed by the deterministic engine, but the numbers always
- * come from the handlers.
+ * User text NEVER becomes SQL. An optional provider can evaluate the deterministic answer in shadow mode;
+ * unverified model-generated output is never financial evidence.
  */
 
 /* ------------------------------ intent catalog ------------------------------ */
@@ -290,7 +289,7 @@ export function composeAnswer(intent: AssistantIntent, data: unknown): string {
         .join('; ')}.`;
     }
     case 'invoice_extraction_help':
-      return 'Paste the supplier invoice text (or upload an image when an OCR provider is configured) on the AI Assistant page. I extract supplier, invoice number, date and line items into a REVIEW DRAFT — nothing is posted until a human enters it through the purchasing workflow.';
+      return 'Paste the verified supplier invoice text (image OCR is not available) on the AI Assistant page. I extract supplier, invoice number, date and line items into a REVIEW DRAFT — nothing is posted until a human enters it through the purchasing workflow.';
     case 'help':
       return [
         'I can answer questions about:',

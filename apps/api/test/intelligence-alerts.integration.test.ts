@@ -471,6 +471,20 @@ describe('Phase 7a intelligence: rules, queue semantics, RBAC, config, isolation
     expect((await request(app.getHttpServer()).get('/api/intelligence/alerts').set(accountant)).status).toBe(200);
     expect((await request(app.getHttpServer()).post('/api/intelligence/scan').set(accountant).send({})).status).toBe(403);
     expect((await request(app.getHttpServer()).get('/api/intelligence/alerts').set(procurement)).status).toBe(200);
+    const allowed = new Set(['dead-stock', 'stockout-risk', 'reorder-recommendation', 'duplicate:supplier', 'duplicate:product']);
+    const queue = await alerts(procurement);
+    expect(queue.length).toBeGreaterThan(0);
+    expect(queue.every((a) => allowed.has(a.rule_id))).toBe(true);
+    const restricted = (await alerts(owner)).find((a) => !allowed.has(a.rule_id))!;
+    expect(restricted).toBeTruthy();
+    expect((await request(app.getHttpServer()).get(`/api/intelligence/alerts/${restricted.id}`).set(procurement)).status).toBe(404);
+    expect((await request(app.getHttpServer()).post(`/api/intelligence/alerts/${restricted.id}/feedback`).set(procurement).send({ useful: true })).status).toBe(404);
+    const runs = await request(app.getHttpServer()).get('/api/intelligence/runs?limit=100').set(procurement);
+    expect(runs.status).toBe(200);
+    expect((runs.body as RunRow[]).every((r) => allowed.has(r.rule_id))).toBe(true);
+    const rules = await request(app.getHttpServer()).get('/api/intelligence/rules').set(procurement);
+    expect(rules.status).toBe(200);
+    expect((rules.body as Array<{ ruleId: string }>).every((r) => allowed.has(r.ruleId))).toBe(true);
   });
 
   it('tenant isolation: tenant B sees none of tenant A\'s alerts', async () => {

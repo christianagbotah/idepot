@@ -20,7 +20,7 @@ interface ChatMsg {
 
 interface Capabilities {
   intents: Array<{ intent: string; permission: string | null; example: string }>;
-  provider: { id: string; model: string; configured: boolean };
+  provider: { id: string; model: string; configured: boolean; shadowOnly: boolean };
   limits: { perMinute: number; perDay: number };
 }
 
@@ -134,7 +134,7 @@ export default function AssistantPage() {
         <h1>AI Assistant</h1>
         {capabilities && (
           <span className="muted">
-            provider: {capabilities.provider.configured ? `${capabilities.provider.id} (${capabilities.provider.model})` : 'deterministic (no AI provider configured)'} ·
+            provider: {capabilities.provider.configured ? `deterministic answers (configured provider is evaluation-only)` : 'deterministic (no AI provider configured)'} ·
             limits {capabilities.limits.perMinute}/min, {capabilities.limits.perDay}/day
           </span>
         )}

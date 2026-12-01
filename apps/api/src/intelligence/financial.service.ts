@@ -36,20 +36,12 @@ import {
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { UnitOfWork, type UowContext } from '../db/unit-of-work.js';
 
+import { loadCurrentReceivables, type CurrentReceivable } from './ledger-evidence.js';
+
 export type FinancialPrincipal = { tenantId: string; userId: string; displayName: string };
 
 /** payment terms assumed when nothing better is known (legacy parity: 30 days) */
 const DEFAULT_TERMS_DAYS = 30;
-
-interface OpenInvoiceRow extends Record<string, unknown> {
-  customer_id: string;
-  customer_name: string;
-  invoice_id: string;
-  invoice_code: string;
-  business_date: string;
-  total: string;
-  allocated: string;
-}
 
 interface SettledLagRow extends Record<string, unknown> {
   customer_id: string | null;
@@ -97,36 +89,21 @@ export class FinancialIntelligenceService {
 
   /* ------------------------------ data loaders ----------------------------- */
 
-  private async loadOpenArInvoices(ctx: UowContext): Promise<OpenInvoiceRow[]> {
-    const res = await ctx.query<OpenInvoiceRow>(
-      `SELECT i.customer_id, c.name AS customer_name, i.id AS invoice_id, i.code AS invoice_code,
-              i.business_date::text AS business_date, i.total::text, COALESCE(a.allocated, 0)::text AS allocated
-         FROM invoice i
-         JOIN customer c ON c.id = i.customer_id
-         LEFT JOIN (SELECT invoice_id, SUM(amount) AS allocated
-                      FROM payment_allocation GROUP BY invoice_id) a ON a.invoice_id = i.id
-        WHERE i.status = 'posted' AND i.customer_id IS NOT NULL
-          AND i.total - COALESCE(a.allocated, 0) > 0.0049
-        ORDER BY i.business_date`,
-    );
-    return res.rows;
+  private async loadOpenArInvoices(ctx: UowContext): Promise<CurrentReceivable[]> {
+    return loadCurrentReceivables(ctx);
   }
 
   private async loadSettledPaymentLags(ctx: UowContext): Promise<SettledLagRow[]> {
     const res = await ctx.query<SettledLagRow>(
-      `WITH settled AS (
-         SELECT i.id, i.customer_id, i.business_date,
-                (SELECT MAX(p.business_date)
-                   FROM payment_allocation pa
-                   JOIN payment p ON p.id = pa.payment_id
-                  WHERE pa.invoice_id = i.id) AS settled_on
-           FROM invoice i
-          WHERE i.status = 'posted' AND i.customer_id IS NOT NULL
-        )
-        SELECT customer_id,
-               (settled_on - business_date)::text AS lag_days
-          FROM settled
-         WHERE settled_on IS NOT NULL`,
+      `SELECT i.customer_id, (MAX(p.business_date) - i.business_date)::text AS lag_days
+         FROM invoice i
+         JOIN payment_allocation pa ON pa.invoice_id = i.id AND pa.tenant_id = i.tenant_id
+         JOIN payment p ON p.id = pa.payment_id AND p.tenant_id = pa.tenant_id
+        WHERE i.tenant_id = $1 AND i.status = 'posted' AND i.customer_id IS NOT NULL
+          AND p.business_date BETWEEN i.business_date AND CURRENT_DATE
+        GROUP BY i.id, i.customer_id, i.business_date, i.total
+       HAVING SUM(pa.amount) >= i.total`,
+      [ctx.tenantId],
     );
     return res.rows;
   }
@@ -144,33 +121,42 @@ export class FinancialIntelligenceService {
 
   private async loadOpenAp(ctx: UowContext): Promise<ApRow[]> {
     const res = await ctx.query<ApRow>(
-      `SELECT si.id AS invoice_id, si.code AS invoice_code, s.name AS supplier_name,
-              si.due_date::text AS due_date, si.business_date::text AS business_date,
-              si.total::text, COALESCE(sp.paid, 0)::text AS paid
-         FROM supplier_invoice si
-         JOIN supplier s ON s.id = si.supplier_id
-         LEFT JOIN (SELECT supplier_invoice_id, SUM(amount) AS paid
-                      FROM supplier_payment_allocation GROUP BY supplier_invoice_id) sp
-                  ON sp.supplier_invoice_id = si.id
-        WHERE si.status IN ('posted','partially_paid')
-          AND si.total - COALESCE(sp.paid, 0) > 0.0049`,
+      `WITH balances AS (
+         SELECT si.id AS invoice_id, si.code AS invoice_code, s.name AS supplier_name,
+                si.due_date::text AS due_date, si.business_date::text AS business_date,
+                si.total
+                  + COALESCE((SELECT SUM(sa.amount) FROM supplier_adjustment sa
+                     WHERE sa.tenant_id = si.tenant_id AND sa.supplier_invoice_id = si.id
+                       AND sa.kind = 'debit_note' AND sa.business_date <= CURRENT_DATE), 0)
+                  - COALESCE((SELECT SUM(sa.amount) FROM supplier_adjustment sa
+                     WHERE sa.tenant_id = si.tenant_id AND sa.supplier_invoice_id = si.id
+                       AND sa.kind = 'credit_note' AND sa.business_date <= CURRENT_DATE), 0) AS total,
+                COALESCE((SELECT SUM(spa.amount) FROM supplier_payment_allocation spa
+                   JOIN supplier_payment sp ON sp.id = spa.payment_id AND sp.tenant_id = spa.tenant_id
+                   WHERE spa.tenant_id = si.tenant_id AND spa.supplier_invoice_id = si.id AND sp.business_date <= CURRENT_DATE), 0)
+                + COALESCE((SELECT SUM(saal.amount) FROM supplier_advance_application_line saal
+                   JOIN supplier_advance_application saa ON saa.id = saal.application_id AND saa.tenant_id = saal.tenant_id
+                   WHERE saal.tenant_id = si.tenant_id AND saal.supplier_invoice_id = si.id AND saa.business_date <= CURRENT_DATE), 0) AS paid
+           FROM supplier_invoice si JOIN supplier s ON s.id = si.supplier_id AND s.tenant_id = si.tenant_id
+          WHERE si.tenant_id = $1 AND si.status IN ('posted','partially_paid','paid') AND si.business_date <= CURRENT_DATE
+       ) SELECT invoice_id, invoice_code, supplier_name, due_date, business_date, total::text, paid::text
+           FROM balances WHERE total - paid > 0`,
+      [ctx.tenantId],
     );
     return res.rows;
   }
 
   private async loadSupplierPaymentLags(ctx: UowContext): Promise<number[]> {
     const res = await ctx.query<{ lag_days: string }>(
-      `WITH settled AS (
-         SELECT si.id, si.business_date,
-                (SELECT MAX(p.business_date)
-                   FROM supplier_payment_allocation spa
-                   JOIN supplier_payment p ON p.id = spa.payment_id
-                  WHERE spa.supplier_invoice_id = si.id) AS settled_on
-           FROM supplier_invoice si
-          WHERE si.status IN ('paid','partially_paid')
-        )
-        SELECT (settled_on - business_date)::text AS lag_days
-          FROM settled WHERE settled_on IS NOT NULL`,
+      `SELECT (MAX(p.business_date) - si.business_date)::text AS lag_days
+         FROM supplier_invoice si
+         JOIN supplier_payment_allocation spa ON spa.supplier_invoice_id = si.id AND spa.tenant_id = si.tenant_id
+         JOIN supplier_payment p ON p.id = spa.payment_id AND p.tenant_id = spa.tenant_id
+        WHERE si.tenant_id = $1 AND si.status = 'paid'
+          AND p.business_date BETWEEN si.business_date AND CURRENT_DATE
+        GROUP BY si.id, si.business_date, si.total
+       HAVING SUM(spa.amount) >= si.total`,
+      [ctx.tenantId],
     );
     return res.rows.map((r) => Number(r.lag_days));
   }
@@ -179,9 +165,13 @@ export class FinancialIntelligenceService {
     const res = await ctx.query<{ balance: string | null; accounts: string }>(
       `SELECT SUM(jl.debit - jl.credit)::text AS balance, COUNT(DISTINCT ga.id)::text AS accounts
          FROM journal_line jl
-         JOIN gl_account ga ON ga.id = jl.account_id
-        WHERE ga.account_type = 'asset'
-          AND (ga.code = '1000' OR ga.id IN (SELECT gl_account_id FROM bank_account WHERE is_active))`,
+         JOIN journal_entry je ON je.id = jl.entry_id AND je.tenant_id = jl.tenant_id
+         JOIN gl_account ga ON ga.id = jl.account_id AND ga.tenant_id = jl.tenant_id
+        WHERE ga.tenant_id = $1 AND COALESCE(je.business_date, je.occurred_at::date) <= CURRENT_DATE
+          AND (EXISTS (SELECT 1 FROM gl_mapping gm WHERE gm.tenant_id = ga.tenant_id AND gm.account_id = ga.id
+                         AND gm.purpose IN ('cash','bank_clearing','momo_clearing','cheque_clearing'))
+               OR EXISTS (SELECT 1 FROM bank_account ba WHERE ba.tenant_id = ga.tenant_id AND ba.gl_account_id = ga.id))`,
+      [ctx.tenantId],
     );
     const row = res.rows[0];
     if (!row || Number(row.accounts) === 0) return null;
@@ -226,7 +216,7 @@ export class FinancialIntelligenceService {
       const customers = new Map<string, { name: string; open: Array<{ invoiceId: string; amountOpen: number; daysOutstanding: number }>; balance: number }>();
       for (const r of openAr) {
         const entry = customers.get(r.customer_id) ?? { name: r.customer_name, open: [], balance: 0 };
-        const amountOpen = Number(r.total) - Number(r.allocated);
+        const amountOpen = Number(r.amount_open);
         const daysOutstanding = Math.floor((Date.now() - new Date(`${r.business_date}T00:00:00Z`).getTime()) / 86_400_000);
         entry.open.push({ invoiceId: r.invoice_id, amountOpen, daysOutstanding });
         entry.balance += amountOpen;
@@ -250,7 +240,7 @@ export class FinancialIntelligenceService {
       for (const r of openAr) {
         const daysOutstanding = Math.floor((Date.now() - new Date(`${r.business_date}T00:00:00Z`).getTime()) / 86_400_000);
         const pastTerms = daysOutstanding - DEFAULT_TERMS_DAYS;
-        const amountOpen = Number(r.total) - Number(r.allocated);
+        const amountOpen = Number(r.amount_open);
         if (pastTerms <= 0) aging.current += amountOpen;
         else if (pastTerms <= 30) aging.days1_30 += amountOpen;
         else if (pastTerms <= 60) aging.days31_60 += amountOpen;
@@ -266,7 +256,7 @@ export class FinancialIntelligenceService {
         expected.setUTCDate(expected.getUTCDate() + Math.max(0, Math.round(lag)));
         return {
           date: expected.toISOString().slice(0, 10),
-          amount: Number(r.total) - Number(r.allocated),
+          amount: Number(r.amount_open),
           label: `${r.invoice_code} · ${r.customer_name}`,
         };
       });
@@ -378,7 +368,7 @@ export class FinancialIntelligenceService {
       const customers = new Map<string, { name: string; open: Array<{ invoiceId: string; amountOpen: number; daysOutstanding: number }>; balance: number }>();
       for (const r of openAr) {
         const entry = customers.get(r.customer_id) ?? { name: r.customer_name, open: [], balance: 0 };
-        const amountOpen = Number(r.total) - Number(r.allocated);
+        const amountOpen = Number(r.amount_open);
         const daysOutstanding = Math.floor((Date.now() - new Date(`${r.business_date}T00:00:00Z`).getTime()) / 86_400_000);
         entry.open.push({ invoiceId: r.invoice_id, amountOpen, daysOutstanding });
         entry.balance += amountOpen;
@@ -405,7 +395,7 @@ export class FinancialIntelligenceService {
           invoiceId: r.invoice_id,
           customerId: r.customer_id,
           customerName: r.customer_name,
-          amountOpen: Number(r.total) - Number(r.allocated),
+          amountOpen: Number(r.amount_open),
           daysPastTerms: Math.max(0, daysOutstanding - DEFAULT_TERMS_DAYS),
           customerRiskBand: risk?.riskBand ?? 'insufficient',
         };
@@ -420,35 +410,31 @@ export class FinancialIntelligenceService {
   async reconciliation(principal: FinancialPrincipal, opts: { tolerancePct?: number } = {}) {
     return this.uow.run({ tenantId: principal.tenantId }, async (ctx) => {
       const payRes = await ctx.query<{ payment_id: string; payment_code: string; customer_id: string | null; amount: string; business_date: string }>(
-        `SELECT p.id AS payment_id, p.code AS payment_code, p.customer_id,
-                (p.amount - p.change_given - p.unapplied)::text AS amount, p.business_date::text AS business_date
-           FROM payment p
-          WHERE p.unapplied < p.amount - p.change_given
-          ORDER BY p.business_date DESC
-          LIMIT 100`,
+        `WITH available AS (
+           SELECT p.id AS payment_id, p.code AS payment_code, p.customer_id,
+                  p.unapplied - COALESCE((SELECT SUM(ca.amount) FROM customer_deposit d
+                    JOIN credit_application ca ON ca.deposit_id = d.id AND ca.tenant_id = d.tenant_id
+                    WHERE d.payment_id = p.id AND d.tenant_id = p.tenant_id), 0) AS amount,
+                  p.business_date::text AS business_date
+             FROM payment p
+            WHERE p.tenant_id = $1 AND p.unapplied > 0 AND p.business_date <= CURRENT_DATE
+         ) SELECT payment_id, payment_code, customer_id, amount::text, business_date
+             FROM available WHERE amount > 0 ORDER BY business_date DESC LIMIT 100`,
+        [ctx.tenantId],
       );
       const payments: UnmatchedPayment[] = payRes.rows.map((r) => ({
         paymentId: r.payment_id,
         paymentCode: r.payment_code,
         customerId: r.customer_id,
-        // allocated portion awaiting review
         amount: Number(r.amount),
         businessDate: r.business_date,
       }));
-      const invRes = await ctx.query<{ invoice_id: string; invoice_code: string; customer_id: string; business_date: string; open: string }>(
-        `SELECT i.id AS invoice_id, i.code AS invoice_code, i.customer_id, i.business_date::text AS business_date,
-                (i.total - COALESCE(a.allocated, 0))::text AS open
-           FROM invoice i
-           LEFT JOIN (SELECT invoice_id, SUM(amount) AS allocated
-                        FROM payment_allocation GROUP BY invoice_id) a ON a.invoice_id = i.id
-          WHERE i.status = 'posted' AND i.customer_id IS NOT NULL
-            AND i.total - COALESCE(a.allocated, 0) > 0.0049`,
-      );
-      const invoices: OpenInvoiceCandidate[] = invRes.rows.map((r) => ({
+      const openAr = await loadCurrentReceivables(ctx);
+      const invoices: OpenInvoiceCandidate[] = openAr.map((r) => ({
         invoiceId: r.invoice_id,
         invoiceCode: r.invoice_code,
         customerId: r.customer_id,
-        amountOpen: Number(r.open),
+        amountOpen: Number(r.amount_open),
         businessDate: r.business_date,
       }));
       const suggestions = suggestReconciliation(payments, invoices, { tolerancePct: opts.tolerancePct ?? 2 });

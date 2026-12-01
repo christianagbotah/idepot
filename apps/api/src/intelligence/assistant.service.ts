@@ -9,10 +9,9 @@
  *  2. Every data intent requires a specific permission (checked here AND
  *     by the RBAC guard on the endpoint); no permission → refusal.
  *  3. Answers are computed deterministically from tenant data. An
- *     OPTIONAL LLM provider (configured via env) may re-phrase the
- *     computed facts; it never sees raw SQL capability, never invents
- *     numbers as facts, and any provider failure falls back to the
- *     deterministic answer.
+ *     OPTIONAL LLM provider (configured via env) may evaluate the
+ *     computed facts in explicit shadow mode; it never sees SQL capability
+ *     and its output cannot replace the deterministic answer.
  *  4. Usage controls: per-user sliding-window rate limit and per-tenant
  *     daily budget, enforced before any handler runs. Each query is
  *     recorded in ai_model_run (intent, provider, tokens).
@@ -50,6 +49,9 @@ import type { ForecastPrincipal } from './forecast.service.js';
 import { FinancialIntelligenceService } from './financial.service.js';
 // eslint-disable-next-line @typescript-eslint/consistent-type-imports -- Nest DI needs the runtime class (emitDecoratorMetadata)
 import { ProcurementIntelligenceService } from './procurement.service.js';
+
+import { visibleAlertRules } from './alert-access.js';
+import { loadCurrentReceivables } from './ledger-evidence.js';
 
 export type AssistantPrincipal = ForecastPrincipal & { roles: string[] };
 
@@ -202,7 +204,7 @@ export interface AssistantAnswer {
 
 export interface AssistantCapabilities {
   intents: Array<{ intent: AssistantIntent; permission: string | null; example: string }>;
-  provider: { id: string; model: string; configured: boolean };
+  provider: { id: string; model: string; configured: boolean; shadowOnly: boolean };
   limits: { perMinute: number; perDay: number };
 }
 
@@ -211,6 +213,8 @@ export class AssistantService {
   private readonly logger = new Logger(AssistantService.name);
   private readonly provider: AiProvider;
   private readonly usage: UsageController;
+  // Shadow evaluation is explicit opt-in; no external transfer by default.
+  private shadowRephrase = process.env.IDEPOT_AI_SHADOW_REPHRASE === '1';
 
   constructor(
     private readonly uow: UnitOfWork,
@@ -225,6 +229,7 @@ export class AssistantService {
   /** test/di override — never injected by Nest */
   useProvider(provider: AiProvider): void {
     (this as unknown as { provider: AiProvider }).provider = provider;
+    this.shadowRephrase = true;
   }
 
   /* ------------------------------- endpoints ------------------------------- */
@@ -249,7 +254,7 @@ export class AssistantService {
         permission: intent in INTENT_PERMISSION ? INTENT_PERMISSION[intent as keyof typeof INTENT_PERMISSION] : null,
         example,
       })),
-      provider: { id: this.provider.id, model: this.provider.model, configured: this.provider.isConfigured() },
+      provider: { id: this.provider.id, model: this.provider.model, configured: this.provider.isConfigured(), shadowOnly: true },
       limits: { perMinute: MAX_QUERIES_PER_MINUTE, perDay: MAX_QUERIES_PER_DAY },
     };
   }
@@ -500,23 +505,18 @@ export class AssistantService {
 
   private async customerDebts(principal: AssistantPrincipal): Promise<CustomerDebtData> {
     return this.uow.run({ tenantId: principal.tenantId }, async (ctx) => {
-      const res = await ctx.query<{ name: string; open: string; overdue: string }>(
-        `SELECT c.name,
-                SUM(i.total - COALESCE(a.allocated, 0))::text AS open,
-                SUM(CASE WHEN (CURRENT_DATE - i.business_date) > 30
-                          THEN i.total - COALESCE(a.allocated, 0) ELSE 0 END)::text AS overdue
-           FROM invoice i
-           JOIN customer c ON c.id = i.customer_id
-           LEFT JOIN (SELECT invoice_id, SUM(amount) AS allocated
-                        FROM payment_allocation GROUP BY invoice_id) a ON a.invoice_id = i.id
-          WHERE i.status = 'posted' AND i.customer_id IS NOT NULL
-            AND i.total - COALESCE(a.allocated, 0) > 0.0049
-          GROUP BY c.name
-          ORDER BY SUM(i.total - COALESCE(a.allocated, 0)) DESC
-          LIMIT 5`,
-      );
-      const customers = res.rows.map((r) => ({ customerName: r.name, openBalance: Number(r.open), overdueBalance: Number(r.overdue) }));
-      return { total: customers.reduce((s, c) => s + c.openBalance, 0), customers };
+      const rows = await loadCurrentReceivables(ctx);
+      const today = new Date().toISOString().slice(0, 10);
+      const balances = new Map<string, { customerName: string; openBalance: number; overdueBalance: number }>();
+      for (const row of rows) {
+        const entry = balances.get(row.customer_id) ?? { customerName: row.customer_name, openBalance: 0, overdueBalance: 0 };
+        const amount = Number(row.amount_open);
+        entry.openBalance += amount;
+        if ((Date.parse(today) - Date.parse(row.business_date)) / 86_400_000 > 30) entry.overdueBalance += amount;
+        balances.set(row.customer_id, entry);
+      }
+      const customers = [...balances.values()].sort((a, b) => b.openBalance - a.openBalance);
+      return { total: customers.reduce((sum, c) => sum + c.openBalance, 0), customers: customers.slice(0, 5) };
     });
   }
 
@@ -535,16 +535,20 @@ export class AssistantService {
 
   private async alertsSummary(principal: AssistantPrincipal): Promise<AlertsSummaryData> {
     return this.uow.run({ tenantId: principal.tenantId }, async (ctx) => {
+      const allowedRules = visibleAlertRules(principal.roles);
       const res = await ctx.query<{ open: string; critical: string; warning: string }>(
         `SELECT COUNT(CASE WHEN status = 'open' THEN 1 END)::text AS open,
                 COUNT(CASE WHEN status = 'open' AND severity = 'critical' THEN 1 END)::text AS critical,
                 COUNT(CASE WHEN status = 'open' AND severity = 'warning' THEN 1 END)::text AS warning
-           FROM ai_alert`,
+           FROM ai_alert WHERE ($1::text[] IS NULL OR rule_id = ANY($1::text[]))`,
+        [allowedRules],
       );
       const top = await ctx.query<{ title: string; severity: string }>(
         `SELECT title, severity FROM ai_alert WHERE status = 'open'
+            AND ($1::text[] IS NULL OR rule_id = ANY($1::text[]))
           ORDER BY CASE severity WHEN 'critical' THEN 0 WHEN 'warning' THEN 1 ELSE 2 END, created_at DESC
           LIMIT 3`,
+        [allowedRules],
       );
       return {
         counts: { open: Number(res.rows[0]!.open), critical: Number(res.rows[0]!.critical), warning: Number(res.rows[0]!.warning) },
@@ -563,21 +567,23 @@ export class AssistantService {
     partial: { answer: string; evidence: { rowsUsed: number; provider: string; usage: { inputTokens: number; outputTokens: number }; params: Record<string, unknown> } },
     question?: string,
   ): Promise<AssistantAnswer> {
-    // OPTIONAL LLM re-phrasing: the facts stay deterministic; the model
-    // only rewords them. Any failure falls back to the deterministic text.
-    let answer = partial.answer;
-    let providerId = partial.evidence.provider;
+    // Optional shadow-only LLM evaluation. The output cannot replace facts;
+    // normal operation sends no question or ledger data to a provider.
+    const answer = partial.answer;
+    const providerId = partial.evidence.provider;
     let model: string | null = null;
+    let attemptedProvider: string | null = null;
     let usage = partial.evidence.usage;
-    if (this.provider.isConfigured() && question && intent !== 'unknown' && intent !== 'help') {
+    if (this.shadowRephrase && this.provider.isConfigured() && question && intent !== 'unknown' && intent !== 'help') {
       try {
         const completion = await this.provider.rephrase(partial.answer, question);
-        answer = completion.text;
-        providerId = completion.providerId;
+        // A completion is not authoritative financial evidence. Until a
+        // structured fidelity verifier exists, retain the computed answer.
+        attemptedProvider = completion.providerId;
         model = completion.model;
         usage = completion.usage;
       } catch (err) {
-        this.logger.warn(`AI provider rephrase failed, using deterministic answer: ${(err as Error).message}`);
+        this.logger.warn(`AI provider rephrase failed; using deterministic answer: ${(err as Error).name}`);
       }
     }
 
@@ -587,6 +593,8 @@ export class AssistantService {
         rationale,
         permissionRequired: permission,
         provider: providerId,
+        attemptedProvider,
+        attemptedModel: model,
         usage,
         rowsUsed: partial.evidence.rowsUsed,
       }),
@@ -602,7 +610,7 @@ export class AssistantService {
         params: partial.evidence.params,
         rowsUsed: partial.evidence.rowsUsed,
         provider: providerId,
-        model,
+        model: null,
         usage,
       },
       runId,

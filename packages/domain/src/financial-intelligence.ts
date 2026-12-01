@@ -527,7 +527,7 @@ export function suggestReconciliation(
   return payments.map((p) => {
     const candidates = p.customerId
       ? invoices.filter((i) => i.customerId === p.customerId && i.businessDate <= p.businessDate && i.amountOpen > 0)
-      : invoices.filter((i) => i.businessDate <= p.businessDate && i.amountOpen > 0);
+      : []; // No identified customer: never suggest allocating across parties.
     const matches = candidates
       .map((i) => {
         const diffPct = Math.abs(i.amountOpen - p.amount) / Math.max(1e-9, i.amountOpen);

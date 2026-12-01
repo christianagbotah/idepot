@@ -258,6 +258,11 @@ describe('suggestReconciliation', () => {
     expect(s[1]!.explanation).toContain('No open invoice');
   });
 
+  it('refuses to match unidentified customer receipts across parties', () => {
+    const r = suggestReconciliation([{ ...payments[0]!, customerId: null }], invoices);
+    expect(r[0]!.matches).toEqual([]);
+  });
+
   it('ignores invoices dated after the payment', () => {
     const s = suggestReconciliation(
       [{ paymentId: 'p3', paymentCode: 'RCP-3', customerId: 'c1', amount: 450, businessDate: '2026-10-15' }],
