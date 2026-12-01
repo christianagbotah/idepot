@@ -644,7 +644,10 @@ export class PaymentService {
       const inv = await ctx.query<{ due: string }>(
         `SELECT COALESCE(SUM(GREATEST(i.total
              - COALESCE((SELECT SUM(a.amount) FROM payment_allocation a WHERE a.tenant_id = $1 AND a.invoice_id = i.id), 0)
-             - COALESCE((SELECT SUM(ca.amount) FROM credit_application ca WHERE ca.tenant_id = $1 AND ca.invoice_id = i.id), 0), 0)), 0)::text AS due
+             - COALESCE((SELECT SUM(ca.amount) FROM credit_application ca WHERE ca.tenant_id = $1 AND ca.invoice_id = i.id), 0)
+             - COALESCE((SELECT SUM(cn.ar_amount) FROM credit_note cn WHERE cn.tenant_id = $1 AND cn.invoice_id = i.id), 0)
+             - COALESCE((SELECT SUM(scr.amount) FROM store_credit_redemption scr WHERE scr.tenant_id = $1 AND scr.invoice_id = i.id), 0)
+             - COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc WHERE exc.tenant_id = $1 AND exc.replacement_invoice_id = i.id), 0), 0)), 0)::text AS due
          FROM invoice i WHERE i.tenant_id = $1 AND i.customer_id = $2 AND i.status = 'posted'`,
         [ctx.tenantId, customerId],
       );

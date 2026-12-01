@@ -144,6 +144,21 @@ export class ReversalService {
         `invoice ${String(invoice.code)} already has return orders against it — reverse the returns through the returns module (credit notes), not a full invoice reversal`,
       );
     }
+    // The existing reversal journal restores only payment/deposit legs.
+    // Until a linked, append-only unwind of these instruments is implemented,
+    // refuse reversal rather than silently create a negative AR control.
+    const linked = await ctx.query<{ settled: boolean }>(
+      `SELECT EXISTS (SELECT 1 FROM store_credit_redemption
+                       WHERE tenant_id = $1 AND invoice_id = $2 AND amount > 0)
+           OR EXISTS (SELECT 1 FROM exchange
+                       WHERE tenant_id = $1 AND replacement_invoice_id = $2) AS settled`,
+      [ctx.tenantId, invoiceId],
+    );
+    if (linked.rows[0]!.settled) {
+      throw new ConflictError(
+        'invoice has linked store-credit or exchange settlement; use a supported return correction rather than a full reversal',
+      );
+    }
     const customerId = invoice.customer_id ? String(invoice.customer_id) : null;
     const invoiceCode = String(invoice.code);
 

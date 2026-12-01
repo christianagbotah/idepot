@@ -218,7 +218,9 @@ export class StoreCreditService {
         `SELECT i.id, i.code, i.customer_id, i.status, i.total,
                 (COALESCE((SELECT SUM(pa.amount) FROM payment_allocation pa WHERE pa.invoice_id = i.id), 0)
                  + COALESCE((SELECT SUM(ca.amount) FROM credit_application ca WHERE ca.invoice_id = i.id), 0)
-                 + COALESCE((SELECT SUM(scr.amount) FROM store_credit_redemption scr WHERE scr.invoice_id = i.id), 0))::text AS settled
+                 + COALESCE((SELECT SUM(scr.amount) FROM store_credit_redemption scr WHERE scr.tenant_id = i.tenant_id AND scr.invoice_id = i.id), 0)
+                 + COALESCE((SELECT SUM(cn.ar_amount) FROM credit_note cn WHERE cn.tenant_id = i.tenant_id AND cn.invoice_id = i.id), 0)
+                 + COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc WHERE exc.tenant_id = i.tenant_id AND exc.replacement_invoice_id = i.id), 0))::text AS settled
            FROM invoice i WHERE i.id = $1 FOR UPDATE`,
         [dto.invoiceId],
       );

@@ -125,6 +125,9 @@ export class ReconciliationService {
          - COALESCE((SELECT SUM(scr.amount) FROM store_credit_redemption scr
              WHERE scr.tenant_id = i.tenant_id AND scr.invoice_id = i.id
                AND scr.business_date <= $2::date), 0)
+         - COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc
+             WHERE exc.tenant_id = i.tenant_id AND exc.replacement_invoice_id = i.id
+               AND exc.business_date <= $2::date), 0)
          - CASE WHEN rev.effective_date IS NOT NULL AND rev.effective_date <= $2::date
              -- the reversal cancels the OUTSTANDING exposure as of its
              -- effective date — the exact amount its journal removed
@@ -152,7 +155,7 @@ export class ReconciliationService {
     const subledger = parseMoney(sub.rows[0]!.total);
     return this.check(
       'accounts_receivable',
-      'AR subledger (open invoices − allocations − credit applications − credit-note AR credits − store-credit redemptions − reversal cancellations, as-of dated)',
+      'AR subledger (open invoices − allocations − credit applications − credit-note AR credits − store-credit redemptions − exchange settlements − reversal cancellations, as-of dated)',
       ar,
       subledger,
       'reversed invoices leave the subledger only from the reversal journal\u2019s effective date — historical reports dated before the reversal still show the original exposure; credit applications count from their own posting date, never the deposit\u2019s; store-credit redemptions settle AR from their own business date (P0-A, review 5852472160)',

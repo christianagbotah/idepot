@@ -566,6 +566,9 @@ describe('review 5852472160 — P0-A: store-credit redemptions reconcile AR agin
     expect(aging.status).toBe(200);
     const row = (aging.body as Array<Record<string, string>>).find((r) => r.partyId === customer);
     expect(row!.total).toBe('70.0000'); // C 100 − receipt 30
+    const live = await request(app.getHttpServer()).get(`/api/customers/${customer}/balance`).set(owner);
+    expect(live.status).toBe(200);
+    expect(live.body.receivable).toBe('70.0000');
 
     const rec = await reconciliation(D4);
     const ar = rec.get('accounts_receivable')!;
