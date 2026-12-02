@@ -1,7 +1,13 @@
 #!/usr/bin/env node
 /**
  * CLI: apply infra/migrations to a database.
- *   tsx infra/migrations/run.ts --url postgresql://postgres:pw@host:5432/db [--app-role-password pw]
+ *   tsx infra/migrations/run.ts --url postgresql://postgres:pw@host:5432/db \
+ *       [--app-role-password pw] [--app-role-name idepot_app_staging]
+ *
+ * The runner bootstraps the least-privilege role topology (ADR-0005): the
+ * `idepot_app` NOLOGIN group role is the only grant target; each environment
+ * provisions its OWN login role (default idepot_app_<env> or
+ * IDEPOT_APP_ROLE_NAME) — never a cluster-global password.
  *
  * Secret-safe alternatives (owner review 5901466828 P0-5 — a URL with a
  * password in argv is visible to every `ps` on a shared VPS):
@@ -50,6 +56,7 @@ async function main(): Promise<number> {
     const applied = await runMigrations({
       adminUrl: url!,
       appRolePassword: arg('app-role-password') ?? process.env.IDEPOT_APP_ROLE_PASSWORD,
+      appRoleName: arg('app-role-name') ?? process.env.IDEPOT_APP_ROLE_NAME,
     });
     for (const m of applied) {
       console.log(`  ${m.action === 'applied' ? 'APPLY ' : 'SKIP  '} ${m.name} (${m.checksum.slice(0, 12)})`);

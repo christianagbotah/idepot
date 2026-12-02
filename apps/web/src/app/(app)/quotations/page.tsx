@@ -242,6 +242,7 @@ export default function QuotationsPage() {
                           onClick={() => void transition(q, action)}>{action}</button>
                       ))}
                       <Link className="btn btn-sm" href={`/print/quotation/${q.id}`}>print</Link>
+                      <Link className="btn btn-sm" href={`/print/proforma/${q.id}`}>proforma</Link>
                     </div>
                   </td>
                 </tr>

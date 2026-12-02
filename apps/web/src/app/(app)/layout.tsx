@@ -3,6 +3,7 @@
 import Link from 'next/link';
 import { usePathname, useRouter } from 'next/navigation';
 import { clearSession, useSession } from '../../lib/session';
+import ThemeToggle from '../../components/theme-toggle';
 
 interface NavLink {
   href: string;
@@ -63,6 +64,11 @@ const NAV: Array<{ group: string; links: NavLink[]; roles?: string[] }> = [
     links: [
       { href: '/reports', label: 'Reports' },
       { href: '/kpi', label: 'KPI Dashboard' },
+      { href: '/intelligence/forecast', label: 'Demand Forecast' },
+      { href: '/intelligence/procurement', label: 'Procurement Intel' },
+      { href: '/intelligence/financial', label: 'Financial Intel' },
+      { href: '/intelligence/assistant', label: 'AI Assistant' },
+      { href: '/intelligence', label: 'Intelligence Alerts' },
     ],
   },
   {
@@ -163,6 +169,7 @@ export default function AppLayout({ children }: { children: React.ReactNode }) {
           <button className="btn" type="submit">Search</button>
         </form>
         <div className="toolbar">
+          <ThemeToggle />
           <div className="app-user">
             <div style={{ fontWeight: 600 }}>{u.displayName}</div>
             <div className="muted">

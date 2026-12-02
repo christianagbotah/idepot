@@ -24,6 +24,12 @@ IDEPOT_WEB_PORT="${IDEPOT_WEB_PORT:-4310}"
 IDEPOT_API_PORT="${IDEPOT_API_PORT:-4311}"
 IDEPOT_PG_ROLE="${IDEPOT_PG_ROLE:-idepot_staging}"
 IDEPOT_PG_DB="${IDEPOT_PG_DB:-idepot_staging}"
+# ADR-0005 (owner Round 008): the HTTP runtime pool uses an ENVIRONMENT-SCOPED
+# login role, provisioned by the migration runner as a member of the NOLOGIN
+# group role idepot_app. Two environments sharing one cluster therefore keep
+# independent credentials (idepot_app_staging / idepot_app_prod / ...); the
+# cluster-global idepot_app role itself is never given a password by deploys.
+IDEPOT_APP_LOGIN_ROLE="${IDEPOT_APP_LOGIN_ROLE:-idepot_app_staging}"
 IDEPOT_PG_HOST="${IDEPOT_PG_HOST:-127.0.0.1}"
 IDEPOT_PG_PORT="${IDEPOT_PG_PORT:-5432}"
 IDEPOT_RELEASES_KEEP="${IDEPOT_RELEASES_KEEP:-5}"

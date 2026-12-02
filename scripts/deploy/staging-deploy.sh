@@ -123,10 +123,14 @@ else
 fi
 
 # ---------------------------------------------------------------- app-role credentials
-# The HTTP application's PG_POOL MUST use idepot_app, which is neither the
-# migration-table owner nor a CREATEROLE/BYPASSRLS account. The former staging
-# deployment used the owner role for both pools and therefore bypassed RLS.
-say "[4b/11] provision separate, non-owner PostgreSQL application credential"
+# The HTTP application's PG_POOL MUST use the ENVIRONMENT-SCOPED login role
+# ($IDEPOT_APP_LOGIN_ROLE, default idepot_app_staging), which is neither the
+# migration-table owner nor a CREATEROLE/BYPASSRLS account. The migration
+# runner provisions it as a MEMBER of the idepot_app NOLOGIN group role, so
+# it inherits every migration grant while keeping its OWN password: a
+# production deploy sharing this cluster provisions idepot_app_prod and can
+# never invalidate staging credentials (ADR-0005, owner Round 008).
+say "[4b/11] provision separate, non-owner, environment-scoped PostgreSQL application credential ($IDEPOT_APP_LOGIN_ROLE)"
 if [[ -f "$APP_PASSWORD_FILE" ]]; then
   APP_PASS_ACTUAL="$(cat "$APP_PASSWORD_FILE")"
   [[ -n "$APP_PASS_ACTUAL" ]] || die "empty application-role password file (refusing weak default)"
@@ -139,6 +143,7 @@ fi
 
 # ---------------------------------------------------------------- 5. migrations
 say "[5/11] apply migrations (idempotent, additive-only 0001..0020+; URL from chmod-600 file — never argv)"
+say "  app login role: $IDEPOT_APP_LOGIN_ROLE (environment-scoped; group grant target idepot_app is NEVER given a password — ADR-0005)"
 PG_PASS_ACTUAL="$( [[ -f "$PG_PASSWORD_FILE" ]] && cat "$PG_PASSWORD_FILE" || echo '')"
 if [[ $DRY_RUN -eq 1 ]]; then
   # dry-run prints the plan WITHOUT touching secrets: the password file only
@@ -151,23 +156,29 @@ else
   fi
   umask 077
   printf '%s' "postgresql://$IDEPOT_PG_ROLE:${PG_PASS_ACTUAL}@${IDEPOT_PG_HOST}:${IDEPOT_PG_PORT}/$IDEPOT_PG_DB" > "$PG_URL_FILE" && chmod 600 "$PG_URL_FILE"
-  ( cd "$RELEASE_DIR" && NODE_ENV=production IDEPOT_APP_ROLE_PASSWORD="$APP_PASS_ACTUAL" node runner/node_modules/.bin/tsx migrations/run.ts --url-file "$PG_URL_FILE" ) \
+  # IDEPOT_APP_ROLE_NAME pins THIS environment's login role: a production
+  # deploy sharing this cluster can never overwrite staging's credentials
+  # (owner Round 008: cross-environment role/password collisions eliminated).
+  ( cd "$RELEASE_DIR" && NODE_ENV=production IDEPOT_APP_ROLE_NAME="$IDEPOT_APP_LOGIN_ROLE" IDEPOT_APP_ROLE_PASSWORD="$APP_PASS_ACTUAL" node runner/node_modules/.bin/tsx migrations/run.ts --url-file "$PG_URL_FILE" ) \
     || die "migrations failed — release left in place (NOT switched to current; nothing serving it yet)"
 fi
 
 # ---------------------------------------------------------------- 6. env files
 say "[6/11] env files (chmod 600, outside Git; generated only when absent)"
 # Distinct, independently rotated URLs: the user-facing API PG_POOL uses the
-# NON-OWNER idepot_app role (RLS applies); the administrative pool uses the
-# staging migration role. Never give DB secrets or signing keys to the web app.
-APP_URL="postgresql://idepot_app:$APP_PASS_ACTUAL@$IDEPOT_PG_HOST:$IDEPOT_PG_PORT/$IDEPOT_PG_DB"
+# NON-OWNER, ENVIRONMENT-SCOPED login role (RLS applies); the administrative
+# pool uses the staging migration role. Never give DB secrets or signing keys
+# to the web app.
+APP_URL="postgresql://$IDEPOT_APP_LOGIN_ROLE:$APP_PASS_ACTUAL@$IDEPOT_PG_HOST:$IDEPOT_PG_PORT/$IDEPOT_PG_DB"
 ADMIN_URL="postgresql://$IDEPOT_PG_ROLE:$PG_PASS_ACTUAL@$IDEPOT_PG_HOST:$IDEPOT_PG_PORT/$IDEPOT_PG_DB"
 umask 077
 if [[ -f "$IDEPOT_APP_ROOT/.env.api" ]]; then
   # Fail closed when upgrading from an unsafe old env file. Owner action:
   # rotate/reprovision rather than silently serving with a table-owner pool.
-  grep -q '^IDEPOT_DATABASE_URL=postgresql://idepot_app:' "$IDEPOT_APP_ROOT/.env.api" \
-    || die ".env.api exists but PG_POOL is not the idepot_app RLS role; refuse insecure redeploy"
+  # ADR-0005: the pool must be THIS environment's login role — the cluster-global
+  # idepot_app URL of pre-008 deploys is refused so credentials get isolated.
+  grep -q "^IDEPOT_DATABASE_URL=postgresql://$IDEPOT_APP_LOGIN_ROLE:" "$IDEPOT_APP_ROOT/.env.api" \
+    || die ".env.api exists but PG_POOL is not the $IDEPOT_APP_LOGIN_ROLE RLS login role; rotate to the environment-scoped role (ADR-0005) and redeploy"
   if grep -q '^IDEPOT_DATABASE_ADMIN_URL=' "$IDEPOT_APP_ROOT/.env.api"; then
     die ".env.api contains a privileged database URL; refuse insecure redeploy"
   fi
@@ -186,8 +197,8 @@ else
   doit "printf 'PORT=%s\n' '$IDEPOT_WEB_PORT' > '$IDEPOT_APP_ROOT/.env.web' && chmod 600 '$IDEPOT_APP_ROOT/.env.web'"
 fi
 if [[ -f "$IDEPOT_APP_ROOT/.env.seed" ]]; then
-  grep -q '^IDEPOT_DATABASE_URL=postgresql://idepot_app:' "$IDEPOT_APP_ROOT/.env.seed" \
-    || die ".env.seed lacks least-privilege application connection; refuse insecure seed"
+  grep -q "^IDEPOT_DATABASE_URL=postgresql://$IDEPOT_APP_LOGIN_ROLE:" "$IDEPOT_APP_ROOT/.env.seed" \
+    || die ".env.seed lacks the environment-scoped least-privilege application connection; refuse insecure seed"
   say "  .env.seed exists — preserving separate administrative and app URLs"
 else
   doit_secret "write seed env (distinct administrative and RLS-subject URLs; values suppressed; chmod 600)" \

@@ -10,6 +10,9 @@ import type {
   CreditNoteDto,
   CustomerStatementDto,
   FulfillmentDto,
+  PurchaseOrderDto,
+  SupplierStatementDto,
+  TransferDto,
 } from '@idepot/contracts';
 import {
   display2dp,
@@ -22,6 +25,11 @@ import {
   statementHtml,
   waybillHtml,
   invoiceA4Html,
+  proformaInvoiceHtml,
+  purchaseOrderHtml,
+  supplierStatementHtml,
+  productLabelThermal,
+  stockTransferHtml,
 } from './index.js';
 
 describe('money display (B5: 2dp + thousands separators in UI, 4dp internal untouched)', () => {
@@ -225,5 +233,151 @@ describe('waybill + invoice A4', () => {
     expect(html).toContain('57.00');
     expect(html).toContain('Balance due (this invoice)');
     expect(html).toContain('65.00');
+  });
+});
+
+/* ==================== Directive 008 §6 template completion ================== */
+
+describe('proforma invoice (A4)', () => {
+  const quotation: QuotationDto = {
+    id: 'q1', code: 'QTN-000007', warehouseId: 'w1', customerId: 'c1',
+    customerName: 'Ama Mensah',
+    status: 'issued',
+    subtotal: '437.0000', total: '494.0000', validUntil: '2026-12-31',
+    convertedOrderId: null, note: 'Cement order — 4 bags',
+    issuedAt: null, acceptedAt: null, statusReason: null,
+    lines: [{ id: 'l1', productId: 'p1', unitId: 'u1', quantity: '4.000000', quantityBase: '4.000000', unitPrice: '109.2500', lineNet: '437.0000' }],
+    createdBy: null, createdAt: '2026-11-30T08:00:00Z',
+  };
+
+  it('renders the proforma title, totals from the DTO verbatim and the not-a-tax-invoice fine print', () => {
+    const html = proformaInvoiceHtml({
+      businessName: 'Lightworld Demo Depot',
+      quotation,
+      productNames: { p1: 'Cement Bag' },
+    });
+    expect(html).toContain('PROFORMA INVOICE');
+    expect(html).toContain('QTN-000007');
+    expect(html).toContain('Ama Mensah');
+    expect(html).toContain('Cement Bag');
+    expect(html).toContain('437.00'); // subtotal verbatim
+    expect(html).toContain('GH¢ 494.00'); // total verbatim
+    expect(html).toContain('not a tax invoice');
+    expect(html).toContain('Valid Until');
+  });
+});
+
+describe('purchase order (A4)', () => {
+  const order: PurchaseOrderDto = {
+    id: 'po1', code: 'PO-000021', supplierId: 's1', supplierName: 'Ghacem Ltd',
+    warehouseId: 'w1', status: 'approved', expectedDate: '2026-12-05',
+    notes: 'Deliver to warehouse gate 2', approvedBy: 'Kofi', approvedAt: null,
+    createdAt: '2026-11-30T09:00:00Z',
+    lines: [
+      {
+        id: 'pol1', productId: 'p1', productCode: 'CEM-50', productName: 'Cement 50kg',
+        unitId: 'u1', orderedQuantity: '200.000000', conversionFactor: '1.000000',
+        orderedQuantityBase: '200.000000', unitPrice: '78.5000', lineDiscount: '0.0000',
+        expectedDate: null, receivedQuantityBase: '0.000000', invoicedQuantityBase: '0.000000',
+      },
+    ],
+  };
+
+  it('renders supplier, lines and the SERVER-computed net + total (template never computes)', () => {
+    const html = purchaseOrderHtml({
+      businessName: 'Lightworld Demo Depot',
+      order,
+      unitCodes: { u1: 'BAG' },
+      lineNetById: { pol1: '15700.0000' }, // domain purchaseLineNet output, passed through
+      total: '15700.0000',
+    });
+    expect(html).toContain('PURCHASE ORDER');
+    expect(html).toContain('PO-000021');
+    expect(html).toContain('Ghacem Ltd');
+    expect(html).toContain('Cement 50kg');
+    expect(html).toContain('BAG');
+    expect(html).toContain('>200</td>'); // displayQty trims trailing zeros
+    expect(html).toContain('78.50');
+    expect(html).toContain('15,700.00'); // server net verbatim (2dp display)
+    expect(html).toContain('GH¢ 15,700.00'); // server total verbatim
+    expect(html).toContain('Supplier acceptance: ______________');
+  });
+
+  it('omits a missing line net rather than computing one', () => {
+    const html = purchaseOrderHtml({
+      businessName: 'Lightworld Demo Depot',
+      order,
+      lineNetById: {},
+      total: '15700.0000',
+    });
+    // the Amount cell stays empty when the server figure is absent — no local math
+    expect(html).not.toMatch(/<td class="num">15,700\.00<\/td><\/tr><\/tbody>/);
+    expect(html).toContain('GH¢ 15,700.00'); // header total still comes from the caller
+  });
+});
+
+describe('supplier statement (A4)', () => {
+  const statement: SupplierStatementDto = {
+    supplierId: 's1', supplierName: 'Ghacem Ltd', asOf: '2026-11-30',
+    openingBalance: '5000.0000',
+    lines: [
+      { businessDate: '2026-11-20', documentCode: 'AP-000012', documentType: 'AP_INVOICE', detail: null, debit: '15700.0000', credit: '0.0000', runningOpen: '20700.0000' },
+      { businessDate: '2026-11-25', documentCode: 'PAY-000008', documentType: 'AP_PAYMENT', detail: 'Bank transfer', debit: '0.0000', credit: '10000.0000', runningOpen: '10700.0000' },
+    ],
+    closingBalance: '10700.0000',
+    advanceBalance: '250.0000',
+  };
+
+  it('renders the ledger lines, closing payable and the separate advance asset', () => {
+    const html = supplierStatementHtml({ businessName: 'Lightworld Demo Depot', statement });
+    expect(html).toContain('SUPPLIER STATEMENT');
+    expect(html).toContain('Ghacem Ltd');
+    expect(html).toContain('AP-000012');
+    expect(html).toContain('10,700.00'); // closing payable
+    expect(html).toContain('250.00'); // advance asset
+    expect(html).toContain('not a reduction of the payable balance');
+  });
+});
+
+describe('product labels (thermal)', () => {
+  it('renders price verbatim from the price-list evidence with a scannable barcode', () => {
+    const doc = productLabelThermal({
+      productCode: 'CEM-50',
+      productName: 'Cement 50kg',
+      unitCode: 'BAG',
+      price: '109.2500',
+    });
+    expect(doc.title).toBe('Cement 50kg');
+    expect(doc.rows[0]).toEqual({ label: 'PRICE', value: 'GH¢ 109.25', strong: true });
+    expect(doc.barcode).toEqual({ data: 'CEM-50', symbology: 'code128' });
+    expect(doc.headerLines[0]).toBe('CEM-50 · BAG');
+  });
+});
+
+describe('stock transfer document (A4)', () => {
+  const transfer: TransferDto = {
+    id: 't1', code: 'TRF-000004', fromWarehouseId: 'w1', toWarehouseId: 'w2',
+    status: 'in_transit', dispatchedAt: '2026-11-30T07:30:00Z', dispatchedBy: null,
+    receivedAt: null, receivedBy: null, note: 'Accra -> Tema branch stock move',
+    lines: [{ id: 'tl1', productId: 'p1', quantityBase: '40.000000', receivedQuantityBase: '0.000000' }],
+    createdAt: '2026-11-30T07:00:00Z',
+  };
+
+  it('renders both warehouses, enriched rows and the dual signature blocks', () => {
+    const html = stockTransferHtml({
+      businessName: 'Lightworld Demo Depot',
+      transfer,
+      fromWarehouseName: 'Accra Main WH',
+      toWarehouseName: 'Tema Branch WH',
+      lines: [{ productName: 'Cement 50kg', quantity: '40.000000' }],
+    });
+    expect(html).toContain('STOCK TRANSFER');
+    expect(html).toContain('TRF-000004');
+    expect(html).toContain('Accra Main WH');
+    expect(html).toContain('Tema Branch WH');
+    expect(html).toContain('Cement 50kg');
+    expect(html).toContain('>40</td>'); // displayQty trims trailing zeros
+    expect(html).toContain('Dispatched by: ______________');
+    expect(html).toContain('Received by: ______________');
   });
 });

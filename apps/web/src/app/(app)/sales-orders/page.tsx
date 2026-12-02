@@ -158,7 +158,11 @@ export default function SalesOrdersPage() {
                   <td><span className={`badge badge-${o.status}`}>{o.status}</span></td>
                   <td>{o.invoiceCode ?? '—'}</td>
                   <td>
-                    {fulfillmentsForOrder.map((f) => <span key={f.id} className="muted" style={{ marginRight: 8 }}>{f.code}</span>)}
+                    {fulfillmentsForOrder.map((f) => (
+                      <span key={f.id} className="muted" style={{ marginRight: 8 }}>
+                        {f.code} <a href={`/print/waybill/${f.id}`} target="_blank" rel="noreferrer">waybill</a>
+                      </span>
+                    ))}
                     {o.status === 'confirmed' || o.status === 'partially_fulfilled' ? (
                       <div className="form-row" style={{ marginTop: 4 }}>
                         {o.lines.map((l) => {

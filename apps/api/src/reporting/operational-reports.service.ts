@@ -172,7 +172,10 @@ export class OperationalReportsService {
                                    AND (ca.created_at AT TIME ZONE 'UTC')::date <= i.business_date), 0)
                     - COALESCE((SELECT SUM(scr.amount) FROM store_credit_redemption scr
                                  WHERE scr.invoice_id = i.id
-                                   AND scr.business_date <= i.business_date), 0))::text AS credit_taken
+                                   AND scr.business_date <= i.business_date), 0)
+                    - COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc
+                                 WHERE exc.tenant_id = i.tenant_id AND exc.replacement_invoice_id = i.id
+                                   AND exc.business_date <= i.business_date), 0))::text AS credit_taken
            FROM invoice i
           WHERE i.tenant_id = $1 AND i.status IN ('posted','reversed')
             AND i.business_date BETWEEN $2 AND $3
@@ -1001,6 +1004,11 @@ export class OperationalReportsService {
            SELECT to_char(scr.business_date, 'YYYY-MM-DD'), 'store_credit_redemption', sc.code, 'store credit redeemed', '0', scr.amount::text
              FROM store_credit_redemption scr JOIN store_credit sc ON sc.id = scr.store_credit_id
             WHERE sc.customer_id = $1 AND scr.business_date <= $2
+           UNION ALL
+           SELECT to_char(exc.business_date, 'YYYY-MM-DD'), 'exchange', exc.code,
+                  'return entitlement applied to replacement invoice', '0', exc.consumed_refund_amount::text
+             FROM exchange exc JOIN invoice i ON i.id = exc.replacement_invoice_id AND i.tenant_id = exc.tenant_id
+            WHERE i.customer_id = $1 AND exc.business_date <= $2 AND exc.consumed_refund_amount > 0
           ) ledger
          ORDER BY business_date, document_type
          LIMIT 2000`,
@@ -1041,6 +1049,9 @@ export class OperationalReportsService {
               - COALESCE((SELECT SUM(cn.ar_amount) FROM credit_note cn
                           WHERE cn.tenant_id = i.tenant_id AND cn.invoice_id = i.id
                             AND cn.business_date <= $2::date), 0)
+              - COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc
+                          WHERE exc.tenant_id = i.tenant_id AND exc.replacement_invoice_id = i.id
+                            AND exc.business_date <= $2::date), 0)
               - CASE WHEN rev.effective_date IS NOT NULL AND rev.effective_date <= $2::date
                   THEN GREATEST(
                     i.total
@@ -1151,6 +1162,9 @@ export class OperationalReportsService {
               - COALESCE((SELECT SUM(cn.ar_amount) FROM credit_note cn
                           WHERE cn.tenant_id = i.tenant_id AND cn.invoice_id = i.id
                             AND cn.business_date <= $2::date), 0)
+              - COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc
+                          WHERE exc.tenant_id = i.tenant_id AND exc.replacement_invoice_id = i.id
+                            AND exc.business_date <= $2::date), 0)
               - CASE WHEN rev.effective_date IS NOT NULL AND rev.effective_date <= $2::date
                   THEN GREATEST(
                     i.total

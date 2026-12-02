@@ -144,6 +144,10 @@ let APP_ROOT: string;
 let MOCKS: Mocks;
 let PG_ROLE: string;
 let PG_DB: string;
+/** environment-scoped login role lib.sh provisions (unique per suite run —
+ *  cluster-level roles outlive the databases, and parallel/repeat runs must
+ *  never fight over one fixed name's password; ADR-0005) */
+let APP_LOGIN_ROLE: string;
 let ROLE_URL: string; // role connection URL with the sentinel password (test knowledge)
 
 const writeMock = (dir: string, name: string, body: string) => {
@@ -270,6 +274,7 @@ exec /usr/bin/openssl "$@"`,
     IDEPOT_PG_PORT: String(pgPort),
     IDEPOT_PG_ROLE: PG_ROLE,
     IDEPOT_PG_DB: PG_DB,
+    IDEPOT_APP_LOGIN_ROLE: APP_LOGIN_ROLE,
     IDEPOT_MIN_FREE_GB: '1',
     IDEPOT_MAX_DISK_PCT: '100',
     ...extra,
@@ -301,6 +306,7 @@ beforeAll(async () => {
   const suffix = Math.random().toString(36).slice(2, 10);
   PG_ROLE = `deploy_herm_${suffix}`;
   PG_DB = `deploy_herm_${suffix}`;
+  APP_LOGIN_ROLE = `idepot_app_herm_${suffix}`;
 
   const admin = new Client({ connectionString: TPG.adminUrl });
   await admin.connect();
@@ -410,7 +416,10 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
   });
 
   it('P0-3/P0-6: archive API boots on 127.0.0.1, reports its DEPLOY_SHA and a live database', { timeout: 180_000 }, async () => {
-    // fresh database owned by the deploy role; migrations via the archive runner
+    // fresh database owned by the deploy role; migrations via the archive runner.
+    // Round 008 (ADR-0005): the runner provisions an environment-scoped login
+    // role and the API boots with THAT role's URL — the real deployed
+    // credential chain (never the migration owner) end to end.
     const admin = new Client({ connectionString: TPG.adminUrl });
     await admin.connect();
     const bootDb = `deploy_boot_${Math.random().toString(36).slice(2, 10)}`;
@@ -420,14 +429,21 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     writeFileSync(urlFile, `postgresql://${PG_ROLE}:${MOCKS.pgSentinel}@${TPG.host}:${TPG.port}/${bootDb}\n`);
     chmodSync(urlFile, 0o600);
     const urlFileAbs = resolve(urlFile);
-    const mig = run('node', ['runner/node_modules/.bin/tsx', 'migrations/run.ts', '--url-file', urlFileAbs], {
-      cwd: RELEASE_ROOT,
-    });
+    const bootRole = `idepot_app_boot_${Math.random().toString(36).slice(2, 8)}`;
+    const bootPass = 'boot-app-role-pass-0123456789abcdef';
+    const mig = run(
+      'node',
+      ['runner/node_modules/.bin/tsx', 'migrations/run.ts', '--url-file', urlFileAbs],
+      {
+        cwd: RELEASE_ROOT,
+        env: { NODE_ENV: 'production', IDEPOT_APP_ROLE_NAME: bootRole, IDEPOT_APP_ROLE_PASSWORD: bootPass },
+      },
+    );
     expect(mig.status).toBe(0);
     expect(mig.stdout).toContain('migrations complete');
 
     const port = await freePort();
-    const bootDbUrl = `postgresql://${PG_ROLE}:${MOCKS.pgSentinel}@${TPG.host}:${TPG.port}/${bootDb}`;
+    const bootDbUrl = `postgresql://${bootRole}:${bootPass}@${TPG.host}:${TPG.port}/${bootDb}`;
     const child = spawn('node', ['dist/main.js'], {
       cwd: join(RELEASE_ROOT, 'api'),
       env: {
@@ -557,8 +573,10 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     const envApi = readFileSync(join(APP_ROOT, '.env.api'), 'utf8');
     expect(envApi).toContain('IDEPOT_DATABASE_URL=postgresql://');
     expect(envApi).toContain('IDEPOT_JWT_SECRET=');
-    // Owner review 6107460957: the app must not run as the migration/table owner.
-    expect(envApi).toContain('IDEPOT_DATABASE_URL=postgresql://idepot_app:');
+    // Owner review 6107460957 + Round 008 (ADR-0005): the app must run as the
+    // ENVIRONMENT-SCOPED login role — neither the migration/table owner nor
+    // the cluster-global idepot_app grant target.
+    expect(envApi).toContain(`IDEPOT_DATABASE_URL=postgresql://${APP_LOGIN_ROLE}:`);
     expect(envApi).not.toContain('IDEPOT_DATABASE_ADMIN_URL=');
     const envSeed = readFileSync(join(APP_ROOT, '.env.seed'), 'utf8');
     expect(envSeed).toContain(`IDEPOT_DATABASE_ADMIN_URL=postgresql://${PG_ROLE}:`);
@@ -569,23 +587,27 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     expect(envWeb).not.toContain('IDEPOT_JWT_SECRET=');
     const appPassword = readFileSync(join(APP_ROOT, '.app-role-password'), 'utf8').trim();
     expect(appPassword.length).toBeGreaterThanOrEqual(12);
-    // Other parallel integration fixtures may rotate cluster-global
-    // idepot_app passwords. SET ROLE on this suite's OWN database role
-    // proves PostgreSQL RLS/privilege enforcement without that race.
-    // The genuine staging health gate checks the app URL separately.
-    const appDb = new Client({ connectionString: ROLE_URL });
+    // Round 008 (ADR-0005): authenticate AS the environment-scoped login role
+    // the runner provisioned — a REAL authenticated login, not a superuser SET
+    // ROLE stand-in. This proves the exact credential chain the deployed API
+    // will use: idepot_app_staging LOGIN -> member of idepot_app -> inherits
+    // every migration grant; RLS applies because it is not the table owner.
+    // Other parallel integration fixtures may rotate cluster-global passwords;
+    // this role's password belongs to this environment alone.
+    const appUrl = `postgresql://${APP_LOGIN_ROLE}:${appPassword}@${TPG.host}:${TPG.port}/${PG_DB}`;
+    const appDb = new Client({ connectionString: appUrl });
     await appDb.connect();
     try {
-      await appDb.query('SET ROLE idepot_app');
-      const role = await appDb.query<{ role: string; rolsuper: boolean; rolcreaterole: boolean; rolbypassrls: boolean; rolcanlogin: boolean; relowner: string }>(
-        "SELECT current_user AS role, r.rolsuper, r.rolcreaterole, r.rolbypassrls, r.rolcanlogin, (SELECT relowner::regrole::text FROM pg_class WHERE relname='app_user') AS relowner FROM pg_roles r WHERE r.rolname = current_user",
+      const who = await appDb.query<{ role: string }>('SELECT current_user AS role');
+      expect(who.rows[0]!.role).toBe(APP_LOGIN_ROLE);
+      const role = await appDb.query<{ rolsuper: boolean; rolcreaterole: boolean; rolcreatedb: boolean; rolbypassrls: boolean; relowner: string }>(
+        "SELECT r.rolsuper, r.rolcreaterole, r.rolcreatedb, r.rolbypassrls, (SELECT relowner::regrole::text FROM pg_class WHERE relname='app_user') AS relowner FROM pg_roles r WHERE r.rolname = current_user",
       );
-      expect(role.rows[0]!.role).toBe('idepot_app');
       expect(role.rows[0]!.rolsuper).toBe(false);
       expect(role.rows[0]!.rolcreaterole).toBe(false);
+      expect(role.rows[0]!.rolcreatedb).toBe(false);
       expect(role.rows[0]!.rolbypassrls).toBe(false);
-      expect(role.rows[0]!.rolcanlogin).toBe(true);
-      expect(role.rows[0]!.relowner).not.toBe('idepot_app');
+      expect(role.rows[0]!.relowner).not.toBe(APP_LOGIN_ROLE);
       // Direct raw SQL without tenant context must see zero rows under RLS.
       const noTenant = await appDb.query<{ n: string }>('SELECT count(*)::text AS n FROM app_user');
       expect(Number(noTenant.rows[0]!.n)).toBe(0);

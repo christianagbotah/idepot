@@ -356,6 +356,27 @@ describe('returns, credit notes, refunds, store credit & exchanges', () => {
     expect(mine.remainingAmount).toBe('60.0000');
     const scId = mine.id as string;
 
+    // Credit-note settlement must count in the redemption guard as well.
+    const settledSale = await commitSale(manager, {
+      warehouseId: whA, customerId: customerC1,
+      lines: [{ productId: productB, quantityBase: '1', unitPrice: '20.00' }], tenders: [],
+    });
+    expect(settledSale.status).toBe(201);
+    const settledReturn = await createReturn(manager, {
+      invoiceId: settledSale.body.invoice.id, reasonCode: 'WRONG_ITEM', creditDisposition: 'refund',
+      lines: [{ invoiceLineId: settledSale.body.invoice.lines[0].id, quantity: '1', condition: 'good', disposition: 'restock_sellable' }],
+      submit: true,
+    });
+    expect(settledReturn.status).toBe(201);
+    expect((await transition(manager, settledReturn.body.id, 'receive')).status).toBe(201);
+    const settledNote = await transition(manager, settledReturn.body.id, 'process');
+    expect(settledNote.status).toBe(201);
+    expect(settledNote.body.arAmount).toBe('20.0000');
+    const doubleSettlement = await request(app.getHttpServer()).post('/api/returns/store-credits/redeem').set(manager).send({
+      storeCreditId: scId, invoiceId: settledSale.body.invoice.id, amount: '1.00',
+    });
+    expect(doubleSettlement.status).toBe(409);
+
     // full redemption against a NEW credit sale of exactly 60
     const sale2 = await commitSale(manager, {
       warehouseId: whA,
@@ -373,6 +394,11 @@ describe('returns, credit notes, refunds, store credit & exchanges', () => {
     const inv = await request(app.getHttpServer()).get(`/api/sales/invoices/${sale2.body.invoice.id}`).set(manager);
     expect(inv.body.amountDue).toBe('0.0000');
     expect(inv.body.paymentStatus).toBe('paid');
+    // The full-invoice reversal path cannot unwind a redeemed instrument.
+    const unsupported = await request(app.getHttpServer())
+      .post(`/api/sales/invoices/${sale2.body.invoice.id}/reverse`).set(manager)
+      .send({ reason: 'unsafe linked store-credit reversal' });
+    expect(unsupported.status).toBe(409);
 
     // over-redemption refused
     const over = await request(app.getHttpServer()).post('/api/returns/store-credits/redeem').set(manager).send({
@@ -382,9 +408,13 @@ describe('returns, credit notes, refunds, store credit & exchanges', () => {
   });
 
   it('exchange: return + replacement + additional payment in ONE transaction', async () => {
+    const customer = await request(app.getHttpServer()).post('/api/customers').set(owner)
+      .send({ name: 'Exchange reconciliation customer', phone: '0244000771' });
+    expect(customer.status).toBe(201);
+    const customerId = customer.body.id as string;
     const sale = await commitSale(manager, {
       warehouseId: whA,
-      customerId: customerC1,
+      customerId,
       lines: [{ productId: productB, quantityBase: '4', unitPrice: '20.00' }],
       tenders: [{ method: 'cash', amount: '80.00' }],
     });
@@ -411,6 +441,30 @@ describe('returns, credit notes, refunds, store credit & exchanges', () => {
     // the replacement invoice is fully settled (tenders 70 + entitlement 80 = 150)
     const inv = await request(app.getHttpServer()).get(`/api/sales/invoices/${exchange.body.replacementInvoiceId}`).set(manager);
     expect(inv.body.amountDue).toBe('0.0000');
+
+    const today = new Date().toISOString().slice(0, 10);
+    const customerBalance = await request(app.getHttpServer()).get(`/api/customers/${customerId}/balance`).set(owner);
+    expect(customerBalance.status).toBe(200);
+    expect(customerBalance.body.receivable).toBe('0.0000');
+    const statement = await request(app.getHttpServer())
+      .get(`/api/reports/customer-statement?customerId=${customerId}&asOf=${today}`).set(owner);
+    expect(statement.status).toBe(200);
+    expect(statement.body.receivable).toBe('0.0000');
+    expect(statement.body.closingBalance).toBe('0.0000');
+    expect(statement.body.lines).toEqual(expect.arrayContaining([
+      expect.objectContaining({ documentType: 'exchange', credit: '80.0000' }),
+    ]));
+    const aging = await request(app.getHttpServer()).get(`/api/reports/ar-aging?asOf=${today}`).set(owner);
+    expect(aging.status).toBe(200);
+    expect(aging.body.find((row: { partyId: string }) => row.partyId === customerId)?.total).toBe('0.0000');
+    const control = await request(app.getHttpServer()).get(`/api/accounting/reconciliation?asOf=${today}`).set(owner);
+    expect(control.status).toBe(200);
+    expect(control.body.checks.find((row: { check: string }) => row.check === 'accounts_receivable'))
+      .toEqual(expect.objectContaining({ passed: true, difference: '0.0000' }));
+    const unsupported = await request(app.getHttpServer())
+      .post(`/api/sales/invoices/${exchange.body.replacementInvoiceId}/reverse`).set(manager)
+      .send({ reason: 'unsafe replacement invoice reversal' });
+    expect(unsupported.status).toBe(409);
   });
 
   it('exchange with residual credit: cheaper replacement leaves refundable entitlement', async () => {
