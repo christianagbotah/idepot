@@ -280,12 +280,12 @@ export class ReconciliationService {
     const cogsControl = await this.controlBalance(ctx, 'cogs', asOf, '1970-01-01');
     const ledger = await ctx.query<{ total: string }>(
       `SELECT (
-         COALESCE(SUM(cost_value) FILTER (
-           WHERE movement_type = 'issue' AND source_document_type = 'invoice'
-             AND occurred_at::date <= $2::date), 0)
-         - COALESCE(SUM(cost_value) FILTER (
-           WHERE movement_type = 'reversal' AND source_document_type = 'invoice_reversal'
-             AND occurred_at::date <= $2::date), 0)
+         COALESCE(SUM(sm.cost_value) FILTER (
+           WHERE sm.movement_type = 'issue' AND sm.source_document_type = 'invoice'
+             AND sm.occurred_at::date <= $2::date), 0)
+         - COALESCE(SUM(sm.cost_value) FILTER (
+           WHERE sm.movement_type = 'reversal' AND sm.source_document_type = 'invoice_reversal'
+             AND sm.occurred_at::date <= $2::date), 0)
          - COALESCE(SUM(sm.cost_value) FILTER (
            WHERE sm.movement_type = 'receipt' AND sm.source_document_type = 'return_order'
              AND COALESCE(ro.business_date, sm.occurred_at::date) <= $2::date), 0)

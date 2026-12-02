@@ -1,5 +1,9 @@
 # iDepot Modernization — Status Board
 
+## 2026-12-02 — canonical repository consolidation (current checkpoint)
+
+The sole authorized development repository is `christianagbotah/idepot`; the active review branch is `review/phase6-deploy-20261130` (draft PR #20). GitHub Actions disabled at repository level. Build and release verification must use Lightworld Central CI/CD only. Historical branch, fork, and GitHub Actions references below are retained as history, not active instructions. Owner main `09898be74dad744f94bdc28f7cb3954aa9c0addd` contains the independently approved five-test discounted-return/reversal accounting extension (historical main evidence 146 unit / 402 integration). This merge preserves those tests, the Phase 6 business-date COGS implementation, and adds a delayed-recording regression. Current candidate not yet executed. D010/D011 bundle integration, Central CI Node/PG enrollment, and staging gates remain pending; see `docs/EXECUTION_BACKLOG.md`. No deployment or production readiness claim.
+
 | | |
 |---|---|
 | **Current phase** | **Phase 6 (desktop/mobile/hardware) IN PROGRESS** on branch `phase-6/desktop-mobile-hardware` from merged `main` `0c7d66588312783548fedd607702381001a1ca8f` per `docs/PHASE6_ZAI_HANDOFF.md`. Track A (staging readiness assets) prepared — see `docs/staging/` and `scripts/deploy/`; deployment itself awaits the owner's authorized VPS channel (issue #10). No client cutover sign-off. |

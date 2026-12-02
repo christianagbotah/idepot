@@ -7,7 +7,30 @@ tracks EXECUTION state, not intent.
 
 ---
 
-## Owner-side execution checkpoint (2026-11-30, Round 008)
+## Current canonical execution checkpoint — 2026-12-02
+
+**Policy (owner mandate):** The sole authorized repository is `christianagbotah/idepot`. Continue owner-side PR #20, branch `review/phase6-deploy-20261130`; preserve all prior history, no force pushes or replacement repositories. The historical fork is read-only history; no development, PRs, commits, releases or deployments from it. Lightworld Central CI/CD (https://ci.lightworldtech.com) is the sole authorized build channel. GitHub-hosted Actions were disabled and verified at the canonical repository level on 2026-12-02. Historical CI records below are evidence only, not instructions to run GitHub Actions.
+
+| Priority | Task | State / gate |
+|---|---|---|
+| P0 | Canonical access and PR #20 | Verified owner read/write/admin; previous head `9f46d925de2ba9e12c32a94b14d3dab5b22dd04b`; preserve open draft |
+| P0 | Reconcile owner main financial correction | Merge `09898be74dad744f94bdc28f7cb3954aa9c0addd` as a parent, retain all five approved discounted-return/reversal tests and Phase 6 business-date COGS logic; add delayed-recording regression. **Source review only; fresh execution pending** |
+| P0 | Recover D008–D011 unpublished changes | D010 archive preserved (17 refs), latest D011 owner handoff restores `e034dd365a033d56e4d3beea33b1620e5ab02176`. Local bundle integrity checked; not yet in canonical repository. Import original history, merge from current PR #20 without overwriting the main accounting correction; no force pushes. Sandbox git transport cannot resolve GitHub. An authenticated transfer of the bundle to the approved source intake is required. |
+| P0 | Central CI onboarding | Portal HTTP 200; scheduler timer active. iDepot absent from project registry; current trusted profiles are Python-only. Require reviewed Node 24/npm workspace profile, isolated PG16/18 and MySQL fixtures, pinned offline dependencies, least privilege and resource reservations. No substitute hosted builds or unisolated VPS builds. |
+| P0 | Exact-head verification | Unit, full integration, migrations/checksum rerun, schema parity, accounting reconciliation, tenant RLS and two-way authenticated CONNECT denial, deployment hermetic tests, audits, secret scan and reproducible runtime artifact. No merge until all pass. |
+| P0 | PostgreSQL and runtime hardening | Integrate preserved per-environment login and NOLOGIN group, cross-database CONNECT ACL, PG18 empty tenant GUC fix, migration numbering reconciliation, least privilege, no admin credentials in API/web. Full regression pending. |
+| P0 | Settlement integrity | Integrate D011 five-leg AR/AP, dated exchanges, prevention of double settlement and linked reversals; complete append-only unwind and historical reconciliation; retain all earlier tests. |
+| P1 | AI and document workflows | D010 reported combined evidence 331 unit/522 integration, 43 screenshots; D011 owner fixes unexecuted. Integrate genuine OCR, provider/tenant scope, durable request/token/spend budgets, deterministic financial answers, procurement restrictions and print workflow validation. |
+| P1 | Native and hardware | Actual Windows/macOS/Android/iOS workflow builds on authorized compatible runners, signing separately; physical scanner/printer/drawer UAT; offline sync crash recovery. Linux central CI alone cannot certify all platforms. |
+| P1 | Commercial readiness and UX | Licensing, plans, device activation, subscription administration, role workflows, Ghana currency/tax and wholesale/retail parity, browser E2E. |
+| P2 | Staging and verified release | No historical fork release. New exact-SHA artifact only, runtime-only deploy, retain current + one verified rollback release. 2026-12-02 read-only VPS: 85% disk, ~49 GiB free, 0 available swap; central CI 0 admissible slots. Capacity and staging DNS/recovery gate pending. |
+| P3 | Client migration and production | Authorized sanitized full data, reconciliation/accountant approval, UAT, restore rehearsal and owner-approved cutover. Never touch live legacy depot1 during review. |
+
+**Next execution order:** transfer and restore the D011 bundle into the canonical review history; resolve source/migration conflicts and preserve tests. In parallel, central CI administrator must add a security-reviewed Node/PostgreSQL profile and iDepot project enrollment. Verify the exact candidate before any release or merge. Do not label any previously reported local tests as current-head CI evidence.
+
+---
+
+## Historical owner-side execution checkpoint (2026-11-30, Round 008; superseded by current policy above)
 
 | Workstream | Verified position | Release gate |
 |---|---|---|
