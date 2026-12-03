@@ -18,3 +18,5 @@ The Central CI control plane at https://ci.lightworldtech.com currently admits P
 7. Windows/macOS and Android/iOS builds require separately authorized matching native runners; use the archived recipes for toolchain and signing requirements. Central Linux is not evidence of macOS/iOS or physical POS hardware testing. No GitHub-hosted runners or claims without actual artifacts.
 
 Review the full archived verification recipes and existing scripts/deploy/ before implementing the trusted central profile. This contract describes required gates; it is not a runnable trusted profile, an enrollment record, or CI evidence.
+
+Storage-policy gate: run `python3 scripts/deploy/test_staging_retention.py -v` in an isolated test container (synthetic temporary fixtures only; tests mock trusted UID to the non-root runner), and check all changed shell scripts with bash -n. Real artifact downloads/restore receipts and the deployment lock must be independently exercised before staging certification. Do not execute the staging retention script against another application.

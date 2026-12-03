@@ -715,8 +715,9 @@ describe('hermetic deployment toolchain (owner review 5901466828)', () => {
     const r = run('bash', [join(DEPLOY, 'staging-restore-check.sh'), '--execute'], {
       env: { PATH: `${MOCKS.bin}:${process.env.PATH}`, ...MOCKS.env() },
     });
-    // the check itself reports the failure, but must exit cleanly having dropped the scratch
-    expect(r.status).toBe(0);
+    // Restore failure is a failed recovery gate; the scratch must still be dropped.
+    expect(r.status).not.toBe(0);
+    expect(r.stderr + r.stdout).toContain("restore is NOT verified");
     const dropdb = readFileSync(join(MOCKS.logDir, 'dropdb.args'), 'utf8');
     expect(dropdb).toMatch(/idepot_staging_restorecheck_/); // trap fired
     const createdb = readFileSync(join(MOCKS.logDir, 'createdb.args'), 'utf8');

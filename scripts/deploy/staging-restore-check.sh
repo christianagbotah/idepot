@@ -12,6 +12,7 @@ DIR="$(cd "$(dirname "$0")" && pwd)"
 # shellcheck source=lib.sh
 source "$DIR/lib.sh"
 lib_parse_args "$@"
+acquire_deployment_lock
 
 NEWEST_DUMP="$(ls -1t "$IDEPOT_BACKUP_ROOT"/db-*.dump 2>/dev/null | head -1 || true)"
 [[ -n "$NEWEST_DUMP" ]] || die "no db backup found in $IDEPOT_BACKUP_ROOT — run staging-backup.sh first"
@@ -29,17 +30,18 @@ cleanup_scratch() {
     sudo -u postgres dropdb "$SCRATCH_DB" >/dev/null 2>&1 || warn "could not drop scratch db $SCRATCH_DB — remove it manually (it is OUR scratch, never live data)"
   fi
 }
-trap cleanup_scratch EXIT
+trap 'cleanup_scratch; release_deployment_lock' EXIT
 
-run_sudo "-u postgres createdb $SCRATCH_DB"
 if [[ $DRY_RUN -eq 0 ]]; then
-  SCRATCH_CREATED=1
   sudo -u postgres createdb "$SCRATCH_DB"
+  SCRATCH_CREATED=1
+else
+  plan "create isolated scratch database $SCRATCH_DB"
 fi
 
 if [[ $DRY_RUN -eq 0 ]]; then
   sudo -u postgres pg_restore --no-owner --dbname="$SCRATCH_DB" "$NEWEST_DUMP" \
-    || { warn "pg_restore reported errors — recording counts for whatever restored (the scratch db is still dropped by the trap)"; }
+    || die "pg_restore failed — restore is NOT verified (scratch cleanup trap will run)"
   COUNTS="$(sudo -u postgres psql -Atc "
     SELECT 'tenant='||count(*) FROM tenant UNION ALL
     SELECT 'app_user='||count(*) FROM app_user UNION ALL
@@ -47,7 +49,7 @@ if [[ $DRY_RUN -eq 0 ]]; then
     SELECT 'invoice='||count(*) FROM invoice UNION ALL
     SELECT 'journal_entry='||count(*) FROM journal_entry" "$SCRATCH_DB")"
   say "$COUNTS" | sed 's/^/  /'
-  echo "$COUNTS" | grep -q "tenant=0" && warn "restored backup has ZERO tenants — is this the right backup?"
+  if echo "$COUNTS" | grep -qx "tenant=0"; then die "restored backup has zero tenants — restore is not verified"; fi
   ok "restore verified into scratch DB"
 else
   plan "restore + row counts + drop scratch (dry-run)"

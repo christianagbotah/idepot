@@ -280,7 +280,7 @@ fi
 # migrations, seeder (INSIDE api/ so @idepot/* resolve from api/node_modules), deploy scripts, pm2 config
 cp -r infra/migrations/*.sql infra/migrations/run.ts infra/migrations/runner.ts "$STAGE/migrations/" 2>/dev/null || true
 cp scripts/deploy/seed-staging.ts "$STAGE/api/seed-staging.ts"
-cp scripts/deploy/*.sh "$STAGE/deploy/"
+cp scripts/deploy/*.sh scripts/deploy/staging-retention.py "$STAGE/deploy/"
 cp infra/pm2/idepot-staging.ecosystem.config.cjs "$STAGE/pm2/"
 
 # ---------------------------------------------------------------- 5. provenance

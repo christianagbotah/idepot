@@ -83,6 +83,9 @@ FREE_GB="$(df -P /home | tail -1 | awk '{print int($4/1024/1024)}')"
 (( FREE_GB >= IDEPOT_MIN_FREE_GB )) || die "only ${FREE_GB} GiB free (< ${IDEPOT_MIN_FREE_GB}) — run staging-preflight.sh and the runbook's disk analysis first"
 
 # ---------------------------------------------------------------- 3. extract
+acquire_deployment_lock
+trap release_deployment_lock EXIT
+[[ ! -e "$RELEASE_DIR" && ! -L "$RELEASE_DIR" ]] || die "release already exists after lock acquisition"
 say "[3/11] extract to $RELEASE_DIR"
 doit "mkdir -p '$IDEPOT_RELEASES_DIR'"
 doit "tar -xzf '$TARBALL' -C '$IDEPOT_RELEASES_DIR'"
@@ -279,8 +282,18 @@ if [[ $DRY_RUN -eq 0 ]]; then
 fi
 
 # ---------------------------------------------------------------- 11. retention
-say "[11/11] retention (informational — removal is a separate owner-approved step)"
-ls -1t "$IDEPOT_RELEASES_DIR" 2>/dev/null | tail -n +"$((IDEPOT_RELEASES_KEEP + 1))" | sed 's/^/  beyond keep-N: /' || true
+say "[11/11] retention: preserve verified current + previous; require durable recovery proof"
+if [[ $DRY_RUN -eq 0 ]]; then
+  mark_verified_release "$SHORT_SHA"
+  release_deployment_lock
+  if [[ "$IDEPOT_APP_ROOT" == /home/lightworld/webapps/idepot-staging ]]; then
+    # The retention process reacquires the same directory lock. A new deploy
+    # winning the race blocks cleanup, which is safe.
+    python3 "$DIR/staging-retention.py" --execute || warn "retention blocked; see protected audit output; no forced deletion"
+  fi
+else
+  plan "verify pinned current and previous, immutable manifest, inactivity and canonical release recovery before pruning"
+fi
 say ""
 ok "DEPLOYED $SHORT_SHA (dry-run: $([[ $DRY_RUN -eq 1 ]] && echo yes || echo no))"
 [[ $DRY_RUN -eq 1 ]] && plan "re-run with --execute to deploy"

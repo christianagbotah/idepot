@@ -19,6 +19,8 @@ source "$DIR/lib.sh"
 lib_parse_args "$@"
 [[ ${#LIB_ARGS[@]} -eq 0 ]] || { usage_banner >&2; die "rollback takes no positional arguments"; }
 
+acquire_deployment_lock
+trap release_deployment_lock EXIT
 say "iDepot staging rollback (dry-run: $([[ $DRY_RUN -eq 1 ]] && echo yes || echo no))"
 
 [[ -d "$IDEPOT_RELEASES_DIR" ]] || die "no releases directory at $IDEPOT_RELEASES_DIR"
@@ -40,6 +42,7 @@ if [[ -f "$IDEPOT_DEPLOY_STATE" ]]; then
   fi
 fi
 if [[ -z "$PREV" ]]; then
+  [[ "$IDEPOT_APP_ROOT" != /home/lightworld/webapps/idepot-staging ]] || die "no recorded previous known-good release; refusing mtime fallback"
   warn "no usable recorded prior release in $IDEPOT_DEPLOY_STATE — falling back to newest-by-mtime (informational ordering only)"
   for d in "$IDEPOT_RELEASES_DIR"/*/; do
     d_name="$(basename "$d")"
@@ -54,6 +57,11 @@ say "  target  : $PREV ($PREV_SOURCE)"
 
 # health-check the target's static integrity before switching
 if [[ $DRY_RUN -eq 0 ]]; then
+  if [[ "$IDEPOT_APP_ROOT" == /home/lightworld/webapps/idepot-staging ]]; then
+    MARKER="$IDEPOT_APP_ROOT/.verified-releases/$PREV"
+    [[ -f "$MARKER" && ! -L "$MARKER" && "$(stat -c %u "$MARKER")" == 0 && "$(cat "$MARKER")" == "$PREV" ]] || die "rollback target is not independently health-verified"
+    (cd "$IDEPOT_RELEASES_DIR/$PREV" && sha256sum -c SHA256SUMS --quiet) || die "rollback checksum mismatch"
+  fi
   [[ -f "$IDEPOT_RELEASES_DIR/$PREV/api/dist/main.js" ]] || die "rollback target has no api/dist/main.js — refusing"
   [[ -f "$IDEPOT_RELEASES_DIR/$PREV/web/apps/web/server.js" ]] || die "rollback target has no web/apps/web/server.js — refusing"
 fi

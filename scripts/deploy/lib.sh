@@ -32,7 +32,7 @@ IDEPOT_PG_DB="${IDEPOT_PG_DB:-idepot_staging}"
 IDEPOT_APP_LOGIN_ROLE="${IDEPOT_APP_LOGIN_ROLE:-idepot_app_staging}"
 IDEPOT_PG_HOST="${IDEPOT_PG_HOST:-127.0.0.1}"
 IDEPOT_PG_PORT="${IDEPOT_PG_PORT:-5432}"
-IDEPOT_RELEASES_KEEP="${IDEPOT_RELEASES_KEEP:-5}"
+IDEPOT_RELEASES_KEEP=2  # current and verified previous only; exceptions fail closed
 IDEPOT_BACKUPS_KEEP="${IDEPOT_BACKUPS_KEEP:-14}"
 # CAPACITY GATE (staging-runbook.md): the 2026-11-12 inspection found the VPS
 # at 90% disk with swap exhausted. Both must clear these thresholds.
@@ -127,4 +127,37 @@ record_deploy_state() {
     printf '[EXEC] record deploy state -> %s (current=%s previous=%s)\n' \
       "$IDEPOT_DEPLOY_STATE" "$CURRENT_SHA" "${PREVIOUS_SHA:-none}"
   fi
+}
+
+# Serialize deploy, rollback, backup, restore and retention using the same
+# directory inode lock. No lock or directory creation occurs during dry-run.
+acquire_deployment_lock() {
+  [[ $DRY_RUN -eq 0 ]] || return 0
+  [[ "$IDEPOT_APP_ROOT" == /* && ! -L "$IDEPOT_APP_ROOT" ]] || die "unsafe application root"
+  mkdir -p -- "$IDEPOT_APP_ROOT"
+  [[ "$(realpath -- "$IDEPOT_APP_ROOT")" == "$IDEPOT_APP_ROOT" ]] || die "noncanonical application root"
+  exec {IDEPOT_LOCK_FD}<"$IDEPOT_APP_ROOT"
+  flock -n "$IDEPOT_LOCK_FD" || die "another deployment, backup or maintenance job holds the iDepot lock"
+}
+release_deployment_lock() {
+  [[ $DRY_RUN -eq 0 ]] || return 0
+  [[ -n "\${IDEPOT_LOCK_FD:-}" ]] || return 0
+  flock -u "$IDEPOT_LOCK_FD"
+  exec {IDEPOT_LOCK_FD}<&-
+  unset IDEPOT_LOCK_FD
+}
+
+mark_verified_release() {
+  # Only the real staging environment writes trusted health markers.
+  [[ "$IDEPOT_APP_ROOT" == /home/lightworld/webapps/idepot-staging ]] || return 0
+  [[ $EUID -eq 0 ]] || { warn "no root-managed health marker; retention blocked"; return 0; }
+  local sha="$1" dir="$IDEPOT_APP_ROOT/.verified-releases" temp
+  [[ "$sha" =~ ^[0-9a-f]{7,40}$ ]] || die "invalid verified release SHA"
+  [[ ! -L "$dir" ]] || die "unsafe health marker directory"
+  install -d -m 0700 -- "$dir"
+  [[ "$(realpath -- "$dir")" == "$dir" && "$(stat -c %u "$dir")" == 0 ]] || die "untrusted marker directory"
+  temp="$(mktemp "$dir/.marker-XXXXXX")"
+  printf '%s\n' "$sha" > "$temp"
+  chmod 600 "$temp"
+  mv -Tf -- "$temp" "$dir/$sha"
 }

@@ -9,6 +9,13 @@ tracks EXECUTION state, not intent.
 
 ## Current canonical execution checkpoint — 2026-12-02
 
+### 2026-12-03 — storage policy checkpoint
+
+- Verified project-owned transient transfer/scanner files removed; protected legacy application, historical recovery archive and unique local work retained. Restricted audit retained off the public repository.
+- Added staging-only two-known-good-release retention, shared deployment/backup/rollback lock, durable GitHub artifact checksum and restoration evidence gate, private audit, safe dry-run, and deployment hook. Synthetic maintenance tests exercise ten scenarios; no real staging release eligible.
+- Removed automatic count-based backup expiration; restore-check now fails on failed restore and avoids duplicate scratch creation. Updated hermetic failure assertion; full Central CI tests pending.
+- Preserve Central CI-only builds and published canonical GitHub recovery assets. Central CI Node/PostgreSQL enrollment, resource admission, off-server recovery proof, exact-head regression, native builds, OCR, financial correction workflow and licensing remain open. Do not use the historical fork release. See docs/VPS_STORAGE_POLICY.md.
+
 **Policy (owner mandate):** The sole authorized repository is `christianagbotah/idepot`. Continue owner-side PR #20, branch `review/phase6-deploy-20261130`; preserve all prior history, no force pushes or replacement repositories. The historical fork is read-only history; no development, PRs, commits, releases or deployments from it. Lightworld Central CI/CD (https://ci.lightworldtech.com) is the sole authorized build channel. GitHub-hosted Actions were disabled and verified at the canonical repository level on 2026-12-02. Historical CI records below are evidence only, not instructions to run GitHub Actions.
 
 | Priority | Task | State / gate |
