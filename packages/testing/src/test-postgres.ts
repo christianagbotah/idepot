@@ -244,11 +244,17 @@ END $$;`);
 async function connectExternal(url: string): Promise<TestPostgres> {
   const parsed = new URL(url);
   const base = `${parsed.protocol}//${parsed.username}:${parsed.password}@${parsed.host}`;
+  // The APP connection must use the least-privilege app role — the same
+  // privilege model as the embedded server. Using the admin credentials here
+  // made every RLS / least-privilege assertion a no-op on external servers
+  // (superuser bypasses RLS and every GRANT), so PostgreSQL-18 GA
+  // verification falsely failed 17 isolation tests.
+  const appBase = `${parsed.protocol}//${APP_USER}:${APP_PASSWORD}@${parsed.host}`;
   const tpg: TestPostgres = {
     adminUrl: url,
     host: parsed.hostname,
     port: Number(parsed.port || 5432),
-    appUrl: (db) => `${base}/${db}`,
+    appUrl: (db) => `${appBase}/${db}`,
     adminUrlFor: (db) => `${base}/${db}`,
     async createDatabase(name) {
       const c = new Client({ connectionString: url });
@@ -273,10 +279,18 @@ async function connectExternal(url: string): Promise<TestPostgres> {
       const c = new Client({ connectionString: url });
       await c.connect();
       try {
+        // ADR-0005 (Round 008): the migration runner no longer touches the
+        // cluster-global idepot_app password at all, so the HARNESS owns this
+        // credential on test clusters — same constant-value sync the embedded
+        // mode already performs. Convergent (every worker sets the same
+        // value), so the old parallel-fixture password-rotation race cannot
+        // return; rotation now happens per environment on idepot_app_<env>.
         await c.query(`DO $$
 BEGIN
   IF NOT EXISTS (SELECT FROM pg_roles WHERE rolname = '${APP_USER}') THEN
     CREATE ROLE ${APP_USER} LOGIN PASSWORD '${APP_PASSWORD}';
+  ELSE
+    ALTER ROLE ${APP_USER} LOGIN PASSWORD '${APP_PASSWORD}';
   END IF;
 END $$;`);
       } finally {

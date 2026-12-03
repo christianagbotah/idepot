@@ -99,7 +99,7 @@ export default function SalesPage() {
                 <td style={{ textAlign: 'right' }}>{Number(i.amountDue).toFixed(2)}</td>
                 <td><span className={`badge badge-${i.paymentStatus}`}>{i.paymentStatus}</span></td>
                 <td className="muted">{i.source}</td>
-                <td><a href={`/print/receipt/${i.id}`} target="_blank" rel="noreferrer">print</a></td>
+                <td><a href={`/print/receipt/${i.id}`} target="_blank" rel="noreferrer">receipt</a> · <a href={`/print/invoice/${i.id}`} target="_blank" rel="noreferrer">A4 invoice</a></td>
               </tr>
             ))}
         </tbody>

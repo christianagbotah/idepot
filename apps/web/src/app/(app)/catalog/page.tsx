@@ -578,6 +578,15 @@ function ProductRow(props: {
         >
           {props.expanded ? 'Close' : 'Units & barcodes'}
         </button>
+        <a
+          className="btn"
+          href={`/print/product-label/${p.id}`}
+          target="_blank"
+          rel="noreferrer"
+          onClick={(e) => e.stopPropagation()}
+        >
+          label
+        </a>
       </td>
     </tr>
   );

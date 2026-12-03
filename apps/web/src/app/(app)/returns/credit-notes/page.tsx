@@ -112,6 +112,9 @@ export default function CreditNotesPage() {
                       <td className="num">{formatMoney(n.storeCreditAmount)}</td>
                       <td className="num">{formatMoney(n.refundedAmount)}</td>
                       <td>
+                        <a className="btn-sm" href={`/print/credit-note/${n.id}`} target="_blank" rel="noreferrer">print</a>
+                      </td>
+                      <td>
                         {outstanding > 0 && (
                           <>
                             <input

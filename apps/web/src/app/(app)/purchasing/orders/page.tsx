@@ -244,6 +244,7 @@ export default function PurchaseOrdersPage() {
                   <th>Status</th>
                   <th>Lines</th>
                   <th>Created</th>
+                  <th></th>
                   <th />
                 </tr>
               </thead>
@@ -262,6 +263,9 @@ export default function PurchaseOrdersPage() {
                       </td>
                       <td className="num">{o.lines.length}</td>
                       <td>{new Date(o.createdAt).toLocaleDateString()}</td>
+                      <td>
+                        <a className="btn btn-sm" href={`/print/purchase-order/${o.id}`} target="_blank" rel="noreferrer">print</a>
+                      </td>
                       <td>
                         {(o.status === 'submitted' || o.status === 'draft') && canApprove ? (
                           <button

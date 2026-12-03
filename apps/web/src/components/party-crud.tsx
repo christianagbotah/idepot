@@ -45,7 +45,18 @@ function draftOf(p: PartyDto): Draft {
  * Shared list/create/inline-edit manager for the two party types
  * (customers at /customers, suppliers at /suppliers).
  */
-export function PartyCrud({ title, endpoint, emptyText }: { title: string; endpoint: string; emptyText: string }) {
+export function PartyCrud({
+  title,
+  endpoint,
+  emptyText,
+  /** optional per-party document print kind (customer-statement / supplier-statement) */
+  printKind,
+}: {
+  title: string;
+  endpoint: string;
+  emptyText: string;
+  printKind?: 'customer-statement' | 'supplier-statement';
+}) {
   const session = useSession();
 
   const [items, setItems] = useState<PartyDto[]>([]);
@@ -268,6 +279,7 @@ export function PartyCrud({ title, endpoint, emptyText }: { title: string; endpo
                   <th>Address</th>
                   <th>Status</th>
                   <th>Actions</th>
+                  {printKind ? <th>Statement</th> : null}
                 </tr>
               </thead>
               <tbody>
@@ -360,6 +372,13 @@ export function PartyCrud({ title, endpoint, emptyText }: { title: string; endpo
                           Edit
                         </button>
                       </td>
+                      {printKind ? (
+                        <td>
+                          <a className="btn" href={`/print/${printKind}/${p.id}`} target="_blank" rel="noreferrer">
+                            print
+                          </a>
+                        </td>
+                      ) : null}
                     </tr>
                   ),
                 )}

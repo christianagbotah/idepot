@@ -235,6 +235,9 @@ export class KpiService {
               - COALESCE((SELECT SUM(cn.ar_amount) FROM credit_note cn
                           WHERE cn.tenant_id = i.tenant_id AND cn.invoice_id = i.id
                             AND cn.business_date <= $2::date), 0)
+              - COALESCE((SELECT SUM(exc.consumed_refund_amount) FROM exchange exc
+                          WHERE exc.tenant_id = i.tenant_id AND exc.replacement_invoice_id = i.id
+                            AND exc.business_date <= $2::date), 0)
               - CASE WHEN rev.effective_date IS NOT NULL AND rev.effective_date <= $2::date
                   THEN GREATEST(
                     i.total

@@ -103,43 +103,28 @@ export class InMemoryOfflineStorage implements OfflineStorage {
       rows.push(row);
       return 1;
     }
-    m = /^UPDATE (\w+) SET (.+?) WHERE (\w+) = (\?|'[^']*'|\S+)$/i.exec(s);
+    m = /^UPDATE (\w+) SET (.+?)(?: WHERE (.+))?$/i.exec(s);
     if (m) {
       const table = m[1]!;
       const setCols = this.parseSet(m[2]!, params);
-      const whereCol = m[3]!;
-      // the WHERE placeholder binds AFTER the SET placeholders — count them,
+      // the WHERE placeholders bind AFTER the SET placeholders — count them,
       // not the SET segments (literals/increments consume no params)
       const setParamCount = setCols.filter((x) => x.kind === 'param').length;
-      const whereVal = this.literal(m[4]!, params, setParamCount);
+      const where = m[3] ? this.parseWhere(m[3]!, params, setParamCount) : [];
       let n = 0;
       for (const r of this.tables.get(table) ?? []) {
-        if (String(r[whereCol]) === String(whereVal)) {
-          this.applySet(r, setCols);
-          n++;
-        }
-      }
-      return n;
-    }
-    m = /^UPDATE (\w+) SET (.+)$/i.exec(s);
-    if (m) {
-      const table = m[1]!;
-      const setCols = this.parseSet(m[2]!, params);
-      let n = 0;
-      for (const r of this.tables.get(table) ?? []) {
+        if (m[3] && !this.matchesWhere(r, where)) continue;
         this.applySet(r, setCols);
         n++;
       }
       return n;
     }
-    const dm = /^DELETE FROM (\w+) WHERE (\w+) = (\?|'[^']*'|\S+)$/i.exec(s);
+    const dm = /^DELETE FROM (\w+)(?: WHERE (.+))?$/i.exec(s);
     if (dm) {
       const table = dm[1]!;
-      const whereCol = dm[2]!;
-      const rawWhere = dm[3]!;
-      const whereVal = rawWhere === '?' ? params[0] : rawWhere.startsWith("'") ? rawWhere.slice(1, -1) : rawWhere;
+      const where = dm[2] ? this.parseWhere(dm[2]!, params, 0) : [];
       const rows = this.tables.get(table) ?? [];
-      const kept = rows.filter((r) => String(r[whereCol]) !== String(whereVal));
+      const kept = where.length === 0 ? [] : rows.filter((r) => !this.matchesWhere(r, where));
       const n = rows.length - kept.length;
       this.tables.set(table, kept);
       return n;
@@ -149,17 +134,39 @@ export class InMemoryOfflineStorage implements OfflineStorage {
 
   all<T>(sql: string, params: unknown[] = []): T[] {
     const s = sql.trim().replace(/\s+/g, ' ');
-    const m = /^SELECT .+? FROM (\w+)(?: WHERE (\w+) = (\?|\S+))?(?: ORDER BY (\w+))?$/i.exec(s);
+    const m = /^SELECT .+? FROM (\w+)(?: WHERE (.+?))?(?: ORDER BY (\w+))?$/i.exec(s);
     if (!m) throw new Error(`InMemoryOfflineStorage: unsupported select: ${s.slice(0, 80)}`);
     const table = m[1]!;
     let rows = [...(this.tables.get(table) ?? [])];
     if (m[2]) {
-      const raw = m[3]!;
-      const whereVal = raw === '?' ? params[0] : raw.startsWith("'") ? raw.slice(1, -1) : raw;
-      rows = rows.filter((r) => String(r[m[2]!]) === String(whereVal));
+      const conditions = this.parseWhere(m[2]!, params, 0);
+      rows = rows.filter((r) => this.matchesWhere(r, conditions));
     }
-    if (m[4]) rows.sort((a, b) => String(a[m[4]!]).localeCompare(String(b[m[4]!])));
+    if (m[3]) rows.sort((a, b) => String(a[m[3]!]).localeCompare(String(b[m[3]!])));
     return rows.map((r) => ({ ...r })) as T[];
+  }
+
+  /** AND-semantics predicate evaluation for parsed WHERE conditions. */
+  private matchesWhere(row: Record<string, unknown>, conditions: Array<{ col: string; val: unknown; op: '=' | '!=' }>): boolean {
+    return conditions.every((c) => {
+      if (c.col.startsWith('__IN__')) {
+        const [, rest] = c.col.split('__IN__');
+        const idx = rest!.indexOf(':');
+        const col = rest!.slice(0, idx);
+        const values = JSON.parse(rest!.slice(idx + 1)) as unknown[];
+        return values.some((v) => String(v) === String(row[col]));
+      }
+      if (c.col.startsWith('__ISNULL__')) {
+        const [, rest] = c.col.split('__ISNULL__');
+        const idx = rest!.indexOf(':');
+        const col = rest!.slice(0, idx);
+        const isNull = rest!.slice(idx + 1) === '1';
+        const actuallyNull = row[col] == null || row[col] === 'NULL';
+        return isNull ? actuallyNull : !actuallyNull;
+      }
+      const equal = String(row[c.col]) === String(c.val);
+      return c.op === '=' ? equal : !equal;
+    });
   }
 
   transaction<T>(fn: () => T): T {
@@ -171,6 +178,47 @@ export class InMemoryOfflineStorage implements OfflineStorage {
       for (const [k, v] of snapshot) this.tables.set(k, v);
       throw err;
     }
+  }
+
+  /** Parse a WHERE clause of `col = ?|'lit'|num`, `col != lit` and
+   *  `col IN ('a','b')` terms joined by AND (every condition must match).
+   *  Placeholders consume params starting at `startIdx`. */
+  private parseWhere(
+    whereSql: string,
+    params: unknown[],
+    startIdx: number,
+  ): Array<{ col: string; val: unknown; op: '=' | '!=' }> {
+    const out: Array<{ col: string; val: unknown; op: '=' | '!=' }> = [];
+    let paramIdx = startIdx;
+    for (const term of whereSql.split(/\s+AND\s+/i)) {
+      const t = term.trim();
+      const nullM = /^(\w+) IS (NOT )?NULL$/i.exec(t);
+      if (nullM) {
+        // synthetic condition: value list [1] means IS NULL, [0] means IS NOT NULL
+        out.push({ col: `__ISNULL__${nullM[1]!}:${nullM[2] ? '1' : '0'}`, val: null, op: '=' });
+        continue;
+      }
+      const inM = /^(\w+) IN \(([^)]+)\)$/i.exec(t);
+      if (inM) {
+        const values = inM[2]!.split(',').map((v) => {
+          const raw = v.trim();
+          return raw.startsWith("'") ? raw.slice(1, -1) : Number(raw);
+        });
+        // represent the IN list as a synthetic condition evaluated specially
+        out.push({ col: `__IN__${inM[1]!}:${JSON.stringify(values)}`, val: null, op: '=' });
+        continue;
+      }
+      const m = /^(\w+) (=|!=) (\?|'[^']*'|[^\s]+)$/.exec(t);
+      if (!m) throw new Error(`InMemoryOfflineStorage: unsupported WHERE term: ${t}`);
+      if (m[3] === '?') {
+        out.push({ col: m[1]!, val: params[paramIdx++], op: m[2] as '=' | '!=' });
+      } else {
+        const raw = m[3]!;
+        const val = raw.startsWith("'") ? raw.slice(1, -1) : Number.isNaN(Number(raw)) ? raw : Number(raw);
+        out.push({ col: m[1]!, val, op: m[2] as '=' | '!=' });
+      }
+    }
+    return out;
   }
 
   /** Parse a SET clause into typed assignments: placeholder, quoted/string
@@ -188,13 +236,13 @@ export class InMemoryOfflineStorage implements OfflineStorage {
         out.push({ col: inc[1]!, kind: 'increment', value: Number(inc[3]!) });
         continue;
       }
-      const a = /^(\w+) = (\?|'[^']*'|-?\d+(?:\.\d+)?)$/.exec(part);
+      const a = /^(\w+) = (\?|'[^']*'|-?\d+(?:\.\d+)?|NULL)$/i.exec(part);
       if (!a) throw new Error(`InMemoryOfflineStorage: unsupported SET segment: ${part}`);
       if (a[2] === '?') {
         out.push({ col: a[1]!, kind: 'param', value: params[paramIdx++] });
       } else {
         const raw = a[2]!;
-        out.push({ col: a[1]!, kind: 'literal', value: raw.startsWith("'") ? raw.slice(1, -1) : Number(raw) });
+        out.push({ col: a[1]!, kind: 'literal', value: /^NULL$/i.test(raw) ? null : raw.startsWith("'") ? raw.slice(1, -1) : Number(raw) });
       }
     }
     return out;

@@ -81,7 +81,16 @@ import { DevicesAdminController } from './admin/devices.controller.js';
 import { UsersService } from './admin/users.service.js';
 // Phase 6 parity — cross-entity global search
 import { SearchController } from './search/search.controller.js';
+import { PrintController } from './print/print.controller.js';
+import { PrintService } from './print/print.service.js';
 import { SearchService } from './search/search.service.js';
+// Phase 7a — rules-based intelligence (alert-only, never auto-acts)
+import { IntelligenceController } from './intelligence/intelligence.controller.js';
+import { IntelligenceService } from './intelligence/intelligence.service.js';
+import { DemandForecastService } from './intelligence/forecast.service.js';
+import { ProcurementIntelligenceService } from './intelligence/procurement.service.js';
+import { FinancialIntelligenceService } from './intelligence/financial.service.js';
+import { AssistantService } from './intelligence/assistant.service.js';
 
 @Module({
   imports: [DbModule],
@@ -128,6 +137,9 @@ import { SearchService } from './search/search.service.js';
     UsersAdminController,
     DevicesAdminController,
     SearchController,
+    PrintController,
+    // Phase 7a — rules-based intelligence
+    IntelligenceController,
   ],
   providers: [
     AuthService,
@@ -192,6 +204,13 @@ import { SearchService } from './search/search.service.js';
     UsersService,
     // Phase 6 parity — cross-entity global search
     SearchService,
+    PrintService,
+    // Phase 7a — rules-based intelligence
+    IntelligenceService,
+    DemandForecastService,
+    ProcurementIntelligenceService,
+    FinancialIntelligenceService,
+    AssistantService,
     // global guard chain: authentication -> authorization
     { provide: APP_GUARD, useClass: JwtAuthGuard },
     { provide: APP_GUARD, useClass: RbacGuard },

@@ -8,7 +8,7 @@ import { runMigrations } from '../../../infra/migrations/runner.js';
 import { hashPassword } from '@idepot/auth';
 import type { Pool } from 'pg';
 import { AppModule } from '../src/app.module.js';
-import { PG_POOL, PG_ADMIN_POOL } from '../src/db/unit-of-work.js';
+import { PG_POOL } from '../src/db/unit-of-work.js';
 
 export interface TenantSeed {
   tenantId: string;
@@ -73,7 +73,6 @@ export async function createApiFixture(): Promise<ApiFixture> {
   await runMigrations({ adminUrl, appRolePassword: 'idepot_app_test' });
 
   process.env.IDEPOT_DATABASE_URL = pg.appUrl(dbName);
-  process.env.IDEPOT_DATABASE_ADMIN_URL = adminUrl;
   process.env.IDEPOT_JWT_SECRET ??= 'test-secret-0123456789abcdef-0123456789';
 
   const admin = new Client({ connectionString: adminUrl });
@@ -138,9 +137,8 @@ export async function createApiFixture(): Promise<ApiFixture> {
     async close() {
       // end pools gracefully BEFORE tearing down the embedded server
       const pool = app.get(PG_POOL) as Pool;
-      const adminPool = app.get(PG_ADMIN_POOL) as Pool;
       await app.close();
-      await Promise.all([pool.end().catch(() => undefined), adminPool.end().catch(() => undefined)]);
+      await pool.end().catch(() => undefined);
       await admin.end();
       await pg.dropDatabase(dbName).catch(() => undefined);
     },

@@ -72,6 +72,9 @@ export const PERMISSIONS = [
   // Phase 6 — device administration (pairing, hardware profiles, licensing)
   'devices:read',     // view devices, pairing state, licenses (owner/admin/manager/auditor)
   'devices:manage',   // pair, rename, configure hardware, revoke/reactivate, license devices
+  // Phase 7 — rules-based intelligence (advisory alert queue, never auto-acts)
+  'intelligence:read',   // view alerts/runs/rules + submit alert feedback (the human loop)
+  'intelligence:manage', // trigger scans; acknowledge/resolve/dismiss alerts
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -137,6 +140,9 @@ const MANAGER_PERMISSIONS: readonly Permission[] = [
   'settings:manage',
   // Phase 6 — device fleet visibility (not administration)
   'devices:read',
+  // Phase 7 — managers run scans and work the alert queue
+  'intelligence:read',
+  'intelligence:manage',
 ];
 
 const CASHIER_PERMISSIONS: readonly Permission[] = [
@@ -192,6 +198,9 @@ const AUDITOR_PERMISSIONS: readonly Permission[] = [
   'reports:read',
   // Phase 6 — read-only device fleet evidence
   'devices:read',
+  // Phase 7 — read-only intelligence evidence; auditors ARE the human
+  // feedback loop but never run scans or close alerts
+  'intelligence:read',
 ];
 
 /** Accountant (Phase 4): books, journals, banking, close — not POS. */
@@ -228,6 +237,9 @@ const ACCOUNTANT_PERMISSIONS: readonly Permission[] = [
   'returns:refund',
   'reports:read',
   'kpi:manage',
+  // Phase 7 — anomalies (shift variance, deep discounts) are accounting
+  // evidence: read + feedback, never management
+  'intelligence:read',
 ];
 
 /** Procurement officer (Phase 4): POs, receipts, supplier records view. */
@@ -242,6 +254,8 @@ const PROCUREMENT_PERMISSIONS: readonly Permission[] = [
   'receiving:read',
   'receiving:write',
   'ap:read',
+  // Phase 7 — stockout/dead-stock alerts are procurement-relevant
+  'intelligence:read',
 ];
 
 export const ROLE_PERMISSIONS: Record<Role, readonly Permission[]> = {

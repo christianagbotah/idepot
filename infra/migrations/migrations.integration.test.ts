@@ -102,7 +102,11 @@ describe('infra/migrations', () => {
       const t = await admin.query<{ id: string }>(`SELECT id FROM tenant WHERE slug='mig-rls-t'`);
       const tenantId = t.rows[0]!.id;
       await admin.query(
-        `INSERT INTO warehouse (tenant_id, code, name) VALUES ($1,'WH-R','RLS Warehouse')`,
+        // residue-proof on shared/persistent test clusters (CI's fresh PG
+        // never reuses rows; a persistent external cluster may hold the
+        // same tenant+code from an earlier run)
+        `INSERT INTO warehouse (tenant_id, code, name) VALUES ($1,'WH-R','RLS Warehouse')
+         ON CONFLICT (tenant_id, code) DO NOTHING`,
         [tenantId],
       );
     } finally {

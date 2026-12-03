@@ -195,6 +195,18 @@ regression-tested on real PostgreSQL):
   usable remainder shows in `storeCredit` — an expired credit is never
   redeemable money and a redeemed/void credit never vanishes from the
   issued history.
+- **R-P9 COGS control completeness (restocked-return leg):** the
+  `cogs_vs_stock_ledger` control nets BOTH append-only correction legs on
+  the stock-ledger side — invoice reversals (their verbatim-cost reversal
+  movements) AND restocked returns (their original-cost `return_order`
+  receipt movements), each mirroring the COGS-reversal journal the GL side
+  carries (invoice-reversal journal / credit-note journal). A tenant with
+  one restocked return must PASS the check, failing otherwise by exactly
+  the returned cost. scrap/reject/no_restock dispositions post neither leg
+  and keep their cost in COGS transparently on both sides.
+  Restocks are evaluated on the linked return order business date (matching
+  the credit note journal), not merely the physical stock movement timestamp.
+  A delayed-recording regression pins this accounting-period boundary.
 
 Deliberate exclusions (documented, not gaps): dead/duplicate/broken PHP
 screens (43 rows), the school-era calendar remnant (1 row), root duplicates
